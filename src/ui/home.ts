@@ -6,6 +6,7 @@ import { emptyDoc, frameH, framesLabel, FRAME_W, uid, type Doc, type Project, ty
 import { collectGarbage, deleteProject, listProjects, persist, putProject, type ProjectRec } from '../store';
 import { confirmSheet, h, icon, iconButton, sheet, toast } from './dom';
 import { formatPicker } from './format-picker';
+import { layoutPic } from './layout-sheet';
 import { isIOS, isStandalone } from './platform';
 
 const heightRatio = (r: Ratio): number => frameH(r) / FRAME_W;
@@ -32,7 +33,7 @@ export async function renderHome(root: HTMLElement, open: (id: string) => void):
     scroller,
     h('footer', { class: 'home-foot' },
       h('button', { type: 'button', class: 'btn btn-main btn-big', onclick: () => newProject(projects.length, open) },
-        icon('plus'), 'Nové leporelo'))));
+        icon('plus'), 'Nový projekt'))));
 
   let projects: ProjectRec[] = [];
   const refresh = async () => {
@@ -57,7 +58,7 @@ export async function renderHome(root: HTMLElement, open: (id: string) => void):
 
 function installHint(): HTMLElement {
   return h('aside', { class: 'hint' }, icon('save'),
-    h('p', null, h('strong', null, 'Nejdřív si Leporelo přidej na plochu. '),
+    h('p', null, h('strong', null, 'Nejdřív si appku přidej na plochu. '),
       'V\u00a0Safari otevři Sdílet (v\u00a0novém iOS pod třemi tečkami) a\u00a0zvol Přidat na plochu. Appka na ploše má vlastní úložiště, takže projekty založené tady se do ní nepřenesou.'));
 }
 
@@ -123,7 +124,7 @@ function projectMenu(p: ProjectRec, refresh: () => Promise<void>): void {
         type: 'button', class: 'danger',
         onclick: async () => {
           s.close();
-          if (await confirmSheet('Smazat leporelo?', `„${p.name}“ zmizí i s fotkami, které v něm jsou. Originály v galerii zůstanou.`, 'Smazat')) {
+          if (await confirmSheet('Smazat projekt?', `„${p.name}“ zmizí i s fotkami, které v něm jsou. Originály v galerii zůstanou.`, 'Smazat')) {
             await done(deleteProject(p.id));
             void collectGarbage();
           }
@@ -137,14 +138,21 @@ function newProject(count: number, open: (id: string) => void): void {
   const create = async (ratio: Ratio) => {
     if (busy) return;
     busy = true;
-    const p: Project = { id: uid(), name: `Leporelo ${count + 1}`, created: Date.now(), updated: Date.now(), doc: emptyDoc(ratio, 1) };
+    const p: Project = { id: uid(), name: `Projekt ${count + 1}`, created: Date.now(), updated: Date.now(), doc: emptyDoc(ratio, 1) };
     try { await putProject(p); } catch { busy = false; toast('Projekt se nepodařilo uložit. Zkontroluj volné místo v telefonu.'); return; }
     void persist();
     s.close();
     open(p.id);
   };
-  const s = sheet('Vyber formát', [
-    formatPicker(null, (r) => void create(r)),
-    h('p', { class: 'note' }, 'Formát jde kdykoli změnit. Snímky přidáš v\u00a0editoru.'),
-  ]);
+  /** Karta ve skutečném poměru stran s náznakem příspěvku nebo Story. */
+  const card = (ratio: Ratio, title: string, src: string, story: boolean) =>
+    h('button', { type: 'button', class: `start${story ? ' start-story' : ''}`, onclick: () => void create(ratio) },
+      h('span', { class: 'start-art', style: `aspect-ratio:${FRAME_W}/${frameH(ratio)}` },
+        layoutPic(src, ratio, 150), h('i', { class: 'start-top' }), h('i', { class: 'start-bottom' })),
+      h('strong', null, title), h('span', null, ratio));
+  const other: HTMLElement = h('button', { type: 'button', class: 'start start-other', onclick: () => body.replaceChildren(formatPicker(null, (r) => void create(r))) },
+    h('span', { class: 'start-art' }, icon('format', 28)), h('strong', null, 'Jiné'), h('span', null, '4:5, 1:1, na\u00a0šířku'));
+  const body: HTMLElement = h('div', null, h('div', { class: 'starts' },
+    card('3:4', 'Příspěvek', 'r(1,1,c(1,1))', false), card('9:16', 'Story', 'r(2,1)', true), other));
+  const s = sheet('Nový projekt', [body]);
 }

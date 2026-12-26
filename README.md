@@ -6,7 +6,7 @@ Běží celá v telefonu: žádný server, žádné přihlášení, funguje i of
 
 ## Co umí
 
-- **víc fotek na jeden snímek:** 1–9 fotek v 57 rozvrženích, nebo automaticky podle poměru stran; mezery, okraj, rohy
+- **víc fotek na jeden snímek:** 1–16 fotek v 87 rozvrženích, nebo automaticky podle poměru stran; mezery, okraj, rohy
 - **stránky:** 1–20 snímků, přidat vlevo i vpravo, duplikovat, přesunout, smazat
 - **formáty:** 3:4, 9:16, 4:5 a 1:1, na výšku i na šířku
 - **nastavení fotky:** výměna, výřez s narovnáním a zrcadlením, filtry, jas, kontrast, stíny, světla, sytost, teplota,

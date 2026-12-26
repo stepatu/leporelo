@@ -7,7 +7,7 @@ import { framePhotos, gridAt, layoutFrame, release } from '../grid';
 import {
   clampCrop, frameH, FRAME_W, moveLayer, newPhoto, newText, plural, putPhoto, stripW, type Align, type Layer, type PhotoLayer, type TextLayer,
 } from '../model';
-import { duplicateLayer, insertFrame, normalize, panorama, removeLayer, setRatio } from '../ops';
+import { duplicateLayer, normalize, panorama, removeLayer, setRatio } from '../ops';
 import { drawLayer, layerBounds, sizeOf } from '../render';
 import { newShape, SHAPES } from '../shapes';
 import { Stage } from '../stage';
@@ -17,6 +17,7 @@ import { h, icon, iconButton, segmented, sheet, toast } from './dom';
 import { exportSheet } from './export-sheet';
 import { formatPicker } from './format-picker';
 import type { IconName } from './icons';
+import { addPage, pickLayout } from './layout-sheet';
 import { pageMenu } from './page-menu';
 import { adjustTray, cropTray, layoutTray, positionTray, styleTray } from './photo-trays';
 import { pickPhotos } from './platform';
@@ -99,9 +100,9 @@ export async function renderEditor(root: HTMLElement, id: string, goHome: () => 
     onPage: (i) => {
       quiet();
       stage.showFrame(i);
-      pageMenu(ed, i, (to) => stage.showFrame(to), () => { togglePanel('layout'); });
+      pageMenu(ed, i, (to) => stage.showFrame(to), () => openLayouts(i));
     },
-    onAddPage: () => { quiet(); ed.apply(insertFrame(ed.doc, ed.doc.frames)); stage.showFrame(ed.doc.frames - 1); },
+    onAddPage: () => { quiet(); addPage(ed, ed.doc.frames, (i) => stage.showFrame(i)); },
   });
   if (import.meta.env.DEV) Object.assign(window, { ed, stage });
 
@@ -202,6 +203,12 @@ export async function renderEditor(root: HTMLElement, id: string, goHome: () => 
   // ---------- dolní lišta ----------
   interface Tool { icon: IconName; label: string; run: () => void; off?: boolean; on?: boolean }
   const togglePanel = (p: PanelId) => { ed.commit(); panel = panel === p ? null : p; update(); };
+  /** Nejdřív přehled všech rozvržení, pod ním zůstane panel na doladění. */
+  const openLayouts = (frame = stage.frame) => {
+    panel = 'layout';
+    update();
+    pickLayout(ed, frame, () => { panelKey = ''; update(); });
+  };
   const tab = (i: IconName, label: string, p: PanelId): Tool => ({ icon: i, label, run: () => togglePanel(p), on: panel === p });
   const remove = () => {
     if (!ed.selected) return;
@@ -219,7 +226,7 @@ export async function renderEditor(root: HTMLElement, id: string, goHome: () => 
     if (!l) {
       return [
         { icon: 'photo', label: 'Fotky', run: () => addPhotos() },
-        tab('layout', 'Rozvržení', 'layout'),
+        { icon: 'layout', label: 'Rozvržení', run: () => (panel === 'layout' ? togglePanel('layout') : openLayouts()), on: panel === 'layout' },
         { icon: 'text', label: 'Text', run: addText },
         tab('shape', 'Tvary', 'shapes'),
         tab('fill', 'Pozadí', 'bg'),
@@ -319,7 +326,7 @@ export async function renderEditor(root: HTMLElement, id: string, goHome: () => 
     const commit = () => ed.commit();
     switch (panel) {
       case 'bg': return colorRow(() => ed.doc.bg, (c) => ed.live({ ...ed.doc, bg: c }), commit);
-      case 'layout': layoutFor = frame; return layoutTray(ed, frame, memo('layout'), () => { panelKey = ''; update(); });
+      case 'layout': layoutFor = frame; return layoutTray(ed, frame, memo('layout'), () => { panelKey = ''; update(); }, () => openLayouts(frame));
       case 'shapes': {
         const tint = gridAt(ed.doc, frame) ? '#FFFFFF' : '#E5412B';
         return {

@@ -1,11 +1,12 @@
 import { applyAdjust, PRESETS, sameAdjust } from '../adjust';
 import { preview } from '../assets';
 import type { EditorState } from '../editor-state';
-import { catalog, framePhotos, gridAt, layoutFrame, leaves, MAX_CELLS, measure, parse, sameLayout, setGrid } from '../grid';
+import { catalog, framePhotos, gridAt, layoutFrame, leaves, MAX_CELLS, parse, sameLayout, setGrid } from '../grid';
 import { clampCrop, frameH, FRAME_W, type Adjust, type Mask, type PhotoLayer } from '../model';
 import { layerBounds } from '../render';
 import type { Stage } from '../stage';
 import { h, icon, iconButton, segmented, toast } from './dom';
+import { applyLayout, layoutPic } from './layout-sheet';
 import { buttonRow, colorRow, slider, tabTray, type Tray } from './tray';
 
 interface Memo { start: string; onTab: (id: string) => void }
@@ -13,7 +14,7 @@ const pct = (v: number): string => String(Math.round(v * 100));
 
 // ---------- rozvržení snímku ----------
 
-export function layoutTray(ed: EditorState, frame: number, memo: Memo, redraw: () => void): Tray {
+export function layoutTray(ed: EditorState, frame: number, memo: Memo, redraw: () => void, all: () => void): Tray {
   const doc = ed.doc, H = frameH(doc.ratio), have = framePhotos(doc, frame), grid = gridAt(doc, frame);
   let n = Math.max(1, Math.min(MAX_CELLS, grid ? leaves(grid.tree).length : have.length || 3));
 
@@ -23,26 +24,11 @@ export function layoutTray(ed: EditorState, frame: number, memo: Memo, redraw: (
     const less = iconButton('minus', 'Méně polí', () => { n--; draw(); });
     const more = iconButton('plus', 'Víc polí', () => { n++; draw(); });
     const chip = (src: string | null) => {
-      const k = 56 / Math.max(FRAME_W, H), w = Math.round(FRAME_W * k), ht = Math.round(H * k), c = h('canvas', { width: w * 3, height: ht * 3, style: `width:${w}px;height:${ht}px` });
-      const x = c.getContext('2d')!;
-      x.scale(3, 3);
-      if (src) {
-        let i = 0;
-        for (const b of measure({ tree: parse(src), gap: 2.5, margin: 0 }, w, ht).rects.values()) {
-          x.fillStyle = ['#0F3B45', '#3F6C75', '#24596A', '#5B858B'][i++ % 4];
-          x.fillRect(b.l, b.t, b.r - b.l, b.b - b.t);
-        }
-      }
-      const on = !!src && !!gridAt(ed.doc, frame) && sameLayout(gridAt(ed.doc, frame)!.tree, parse(src));
+      const w = Math.round((FRAME_W * 56) / Math.max(FRAME_W, H)), now = gridAt(ed.doc, frame);
       return h('button', {
-        type: 'button', class: 'layout-chip', aria: { pressed: String(on), label: src ? `Rozvržení pro ${n}` : 'Podle fotek' },
-        onclick: () => {
-          const now = framePhotos(ed.doc, frame), extra = src ? now.length - n : 0;
-          ed.apply(layoutFrame(ed.doc, frame, now, src ?? undefined));
-          if (extra > 0) toast(`Nevešlo se: ${extra}`, { action: 'Vrátit', onAction: () => ed.undo() });
-          redraw();
-        },
-      }, src ? c : h('span', { class: 'layout-auto', style: `height:${ht}px` }, icon('shuffle', 22), 'Podle fotek'));
+        type: 'button', class: 'layout-chip', aria: { pressed: String(!!src && !!now && sameLayout(now.tree, parse(src))), label: src ? `Rozvržení pro ${n}` : 'Podle fotek' },
+        onclick: () => { applyLayout(ed, frame, src); redraw(); },
+      }, src ? layoutPic(src, doc.ratio, w) : h('span', { class: 'layout-auto', style: `height:${Math.round((w * H) / FRAME_W)}px` }, icon('shuffle', 22), 'Podle fotek'));
     };
     const draw = () => {
       count.textContent = String(n);
@@ -72,7 +58,7 @@ export function layoutTray(ed: EditorState, frame: number, memo: Memo, redraw: (
       { id: 'okraj', label: 'Okraj', body: tune('Okraj', 180, 'margin') },
       { id: 'rohy', label: 'Rohy', body: corners },
     ] : []),
-  ], memo.start, memo.onTab, grid && doc.grids.length > 1 ? [{
+  ], memo.start, memo.onTab, [{ label: 'Všechna rozvržení', run: all }, ...(grid && doc.grids.length > 1 ? [{
     label: 'Mezery na všechny',
     run: () => {
       const g = gridAt(ed.doc, frame)!, r = cells()[0]?.r;
@@ -81,7 +67,7 @@ export function layoutTray(ed: EditorState, frame: number, memo: Memo, redraw: (
       ed.apply(d);
       toast('Mezery, okraj a rohy mají teď všechny snímky', { action: 'Vrátit', onAction: () => ed.undo() });
     },
-  }] : []);
+  }] : [])]);
 }
 
 // ---------- barevné úpravy ----------

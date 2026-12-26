@@ -1,8 +1,9 @@
 import type { EditorState } from '../editor-state';
 import { MAX_FRAMES, MIN_FRAMES } from '../model';
-import { deleteFrame, duplicateFrame, frameEmpty, insertFrame, moveFrame } from '../ops';
+import { deleteFrame, duplicateFrame, frameEmpty, moveFrame } from '../ops';
 import { h, icon, sheet, toast } from './dom';
 import type { IconName } from './icons';
+import { addPage } from './layout-sheet';
 
 /** Nabídka stránky: přidat, duplikovat, přesunout, smazat. */
 export function pageMenu(ed: EditorState, i: number, show: (frame: number) => void, layout: () => void): void {
@@ -12,8 +13,8 @@ export function pageMenu(ed: EditorState, i: number, show: (frame: number) => vo
   const go = (doc: typeof ed.doc, frame: number) => { ed.apply(doc); show(frame); };
   const s = sheet(`Snímek ${i + 1} z ${n}`, [h('div', { class: 'menu' },
     item('layout', 'Rozvržení fotek', layout),
-    item('addLeft', 'Přidat snímek vlevo', () => go(insertFrame(ed.doc, i), i), full),
-    item('addRight', 'Přidat snímek vpravo', () => go(insertFrame(ed.doc, i + 1), i + 1), full),
+    item('addLeft', 'Přidat snímek vlevo', () => addPage(ed, i, show), full),
+    item('addRight', 'Přidat snímek vpravo', () => addPage(ed, i + 1, show), full),
     item('duplicate', 'Duplikovat', () => go(duplicateFrame(ed.doc, i), i + 1), full),
     item('moveLeft', 'Posunout doleva', () => go(moveFrame(ed.doc, i, i - 1), i - 1), i === 0),
     item('moveRight', 'Posunout doprava', () => go(moveFrame(ed.doc, i, i + 1), i + 1), i === n - 1),

@@ -16,7 +16,8 @@ describe('nabídka rozvržení', () => {
   it('každé má správný počet polí, pokryje snímek a neopakuje se', () => {
     for (const aspect of [0.75, 1.33]) for (let n = 1; n <= MAX_CELLS; n++) {
       const list = catalog(n, aspect);
-      expect(new Set(list).size).toBe(list.length);
+      const trees = list.map(parse);
+      trees.forEach((t, i) => trees.slice(i + 1).forEach((u, j) => expect(sameLayout(t, u), `${list[i]} = ${list[i + 1 + j]}`).toBe(false)));
       for (const src of list) {
         const t = parse(src), { rects } = measure({ tree: t, gap: 0, margin: 0 }, 1080, 1440);
         expect(leaves(t), src).toHaveLength(n);
@@ -29,6 +30,10 @@ describe('nabídka rozvržení', () => {
         expect(sum, src).toBe(1080 * 1440);
       }
     }
+  });
+  it('obsahuje pruhy, sloupce i mřížku 4 × 4', () => {
+    for (const [n, src] of [[4, 'c(1,1,1,1)'], [5, 'r(1,1,1,1,1)'], [5, 'c(1,1,1,1,1)'], [8, 'r(c(1,1,1,1),c(1,1,1,1))'], [9, 'r(c(1,1,1),c(1,1,1),c(1,1,1))'],
+      [16, 'r(c(1,1,1,1),c(1,1,1,1),c(1,1,1,1),c(1,1,1,1))']] as const) expect(catalog(n, 0.75)).toContain(src);
   });
   it('mezery a okraj', () => {
     const { rects, dividers } = measure({ tree: parse('r(1,c(1,1))'), gap: 20, margin: 40 }, 1080, 1440);
@@ -49,10 +54,10 @@ describe('automatické rozvržení', () => {
     expect([w(0), w(1)]).toEqual([1080, 1080]);
     expect(w(2) + w(3)).toBe(1080);
   });
-  it('použije každou fotku právě jednou, i pro devět', () => {
-    for (let n = 1; n <= 9; n++) for (let pick = 0; pick < 6; pick++) {
+  it('použije každou fotku právě jednou, až do šestnácti', () => {
+    for (let n = 1; n <= MAX_CELLS; n++) for (let pick = 0; pick < 6; pick++) {
       const r = Array.from({ length: n }, (_, i) => (i % 3 ? 1.5 : 0.67));
-      expect(leaves(autoTree(r, { ...o, pick }).tree).sort()).toEqual(r.map((_, i) => String(i)));
+      expect(leaves(autoTree(r, { ...o, pick }).tree).sort()).toEqual(r.map((_, i) => String(i)).sort());
     }
   });
   it('sousední snímky nedostanou stejné rozvržení', () => {

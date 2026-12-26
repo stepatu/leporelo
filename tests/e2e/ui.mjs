@@ -71,12 +71,14 @@ async function open(browser, base, device) {
 }
 const leaves = (t) => ('l' in t ? [t.l] : t.k.flatMap(leaves));
 const cells = (d, frame) => { const g = d.grids.find((x) => x.frame === frame); return g ? leaves(g.tree).map((id) => d.layers.find((l) => l.id === id)) : []; };
-const start = async (page, format = '3:4') => { await page.click('text=Nové leporelo'); await page.locator('.formats button', { hasText: format }).click(); await page.waitForSelector('.stage'); await page.waitForTimeout(250); };
+const start = async (page, format = '3:4') => { await page.locator('.home-foot .btn').click(); if (format === '3:4') await page.locator('.start', { hasText: 'Příspěvek' }).click(); else { await page.locator('.start', { hasText: 'Jiné' }).click(); await page.locator('.formats button', { hasText: format }).click(); } await page.waitForSelector('.stage'); await page.waitForTimeout(250); };
 
 /** Rozvržení, stránky a volné fotky. */
 export async function layouts(browser, base, device, check) {
   const { ctx, page, T, tool, doc, pick, view, errors } = await open(browser, base, device);
-  await page.click('text=Nové leporelo');
+  await page.locator('.home-foot .btn').click();
+  check('nový projekt: Příspěvek 3:4, Story 9:16, Jiné', (await page.locator('.start > span:last-child').allTextContents()).slice(0, 2).join() === '3:4,9:16');
+  await page.locator('.start', { hasText: 'Jiné' }).click();
   check('formáty: 3:4 první, vše na výšku', (await page.locator('.formats strong').allTextContents()).join() === '3:4,9:16,4:5,1:1' && await page.locator('.segmented [aria-pressed="true"]').textContent() === 'Na výšku');
   await page.locator('.formats button').first().click();
   await page.waitForSelector('.stage');
@@ -90,8 +92,14 @@ export async function layouts(browser, base, device, check) {
   await page.locator('dialog .btn-main').click();
   let d = await doc();
   check('čtyři fotky na jednom snímku', d.frames === 1 && cells(d, 0).length === 4 && cells(d, 0).every((l) => l.asset));
-  await page.locator('.layout-chip').nth(1).click();
-  await page.waitForTimeout(100);
+  await page.locator('.layout-chip').first().click();
+  await tool('Rozvržení');
+  await tool('Rozvržení');
+  await page.waitForTimeout(300);
+  check('přehled rozvržení: skupina pro moje fotky je první, dole i 4 × 4', (await page.locator('.lay-all h3').first().textContent()).includes('4') && await page.locator('.lay').count() > 85);
+  await page.locator('.lay-tabs .tab', { hasText: /^4$/ }).click();
+  await page.locator('.lay').nth(1).click();
+  await page.waitForTimeout(350);
   d = await doc();
   let c = cells(d, 0);
   check('rozvržení 1 / 1 / 2: naležato přes šířku, nastojato vedle sebe', c[0].w === 1080 && c[1].w === 1080 && c[2].w === 540 && c[0].iw > c[0].ih && c[2].iw < c[2].ih);
@@ -105,6 +113,7 @@ export async function layouts(browser, base, device, check) {
   check('mezery a okraj', c[0].w === 1020 && c[3].x - c[3].w / 2 - (c[2].x + c[2].w / 2) === 20);
   await tool('Rozvržení');
   await page.waitForTimeout(300);
+  check('druhé klepnutí panel zavře', await page.locator('.mini').count() === 1);
 
   // --- tah za dělicí čáru ---
   let v = await view(d, 0);
@@ -152,7 +161,7 @@ export async function layouts(browser, base, device, check) {
   const key = (doc) => Array.from({ length: doc.frames }, (_, f) => cells(doc, f).length).join('');
   v = await view(d, 1);
   const tab = async () => { const h = v.at(1.5 * 1080, v.H); await T.tap(h.x, h.y + 30); await page.waitForTimeout(350); };
-  const menu = async (t) => { await tab(); await page.locator('.menu button', { hasText: t }).click(); await page.waitForTimeout(450); return doc(); };
+  const menu = async (t, then) => { await tab(); await page.locator('.menu button', { hasText: t }).click(); await page.waitForTimeout(450); if (then) { await then(); await page.waitForTimeout(450); } return doc(); };
   check('výchozí pořadí', key(d) === '421', key(d));
   d = await menu('Posunout doleva');
   check('posunout doleva', key(d) === '241', key(d));
@@ -163,8 +172,12 @@ export async function layouts(browser, base, device, check) {
   check('duplikovat', key(d) === '4221' && new Set(d.layers.map((l) => l.id)).size === d.layers.length, key(d));
   await page.getByLabel('Zpět o krok').click();
   await page.locator('.mini').tap({ position: { x: 196, y: 30 } });
-  d = await menu('Přidat snímek vpravo');
-  check('přidat vpravo', key(d) === '4201', key(d));
+  d = await menu('Přidat snímek vpravo', () => page.locator('.lay', { hasText: 'Prázdný' }).click());
+  check('přidat prázdný vpravo', key(d) === '4201', key(d));
+  await page.getByLabel('Zpět o krok').click();
+  await page.locator('.mini').tap({ position: { x: 196, y: 30 } });
+  d = await menu('Přidat snímek vlevo', async () => { await page.locator('.lay-tabs .tab', { hasText: /^16$/ }).click(); await page.locator('.lay').first().click(); });
+  check('přidat vlevo rovnou s mřížkou 4 × 4', d.frames === 4 && cells(d, 1).length === 16 && cells(d, 1).every((l) => !l.asset));
   await page.getByLabel('Zpět o krok').click();
   await page.locator('.mini').tap({ position: { x: 196, y: 30 } });
   d = await menu('Smazat snímek');

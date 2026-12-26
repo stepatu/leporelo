@@ -61,8 +61,8 @@ try {
 
   site = await pages();
   await page.goto(site.url);
-  await click('.btn', 'Nové leporelo');
-  await click('.formats button', '3:4');
+  await click('.btn', 'Nový projekt');
+  await click('.start', 'Příspěvek');
   await sleep(400);
   // galerii v automatu otevřít nejde, soubory proto vložíme do pole přímo
   await page.evaluate(() => { HTMLInputElement.prototype.click = function () { window.picker = this; }; });

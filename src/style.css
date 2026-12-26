@@ -144,6 +144,35 @@ input[type="range"]::-moz-range-thumb { width: 20px; height: 20px; border-radius
 .formats span { font-size: 13px; }
 .format-box { height: 62px; display: grid; place-items: center; }
 .format-box i { display: block; background: var(--paper); box-shadow: 0 0 0 1.5px var(--ink); }
+/* nový projekt: karty ve skutečném poměru stran */
+.starts { display: flex; gap: 12px; align-items: flex-start; }
+.start { flex: 0 1 auto; display: grid; justify-items: center; gap: 1px; min-width: 0; }
+.start-art { position: relative; display: grid; place-items: center; height: min(196px, 47vw); overflow: hidden; border-radius: var(--r); background: #fff; margin-bottom: 9px; box-shadow: 0 0 0 1.5px var(--line); }
+.start-art canvas { width: 100% !important; height: 100% !important; display: block; }
+.start:active .start-art { box-shadow: 0 0 0 3px var(--tomato); }
+.start strong { font-size: 18px; }
+.start > span:last-child { font-size: 14px; color: var(--ink-2); text-align: center; line-height: 1.25; }
+/* příspěvek: hlavička s profilovkou a tečky carouselu, Story: dílky nahoře */
+.start-top { position: absolute; left: 9px; top: 9px; width: 54px; height: 16px; border-radius: 8px; background: radial-gradient(circle at 8px 8px, var(--tomato) 6px, transparent 6.500px), linear-gradient(#fff, #fff) 20px 5px / 28px 6px no-repeat; background-color: rgba(8, 34, 40, .55); }
+.start-bottom { position: absolute; left: 0; right: 0; bottom: 9px; height: 5px; background: radial-gradient(circle at 5.500px 2.500px, #fff 2.300px, transparent 2.800px) 0 0 / 11px 5px repeat-x; width: 55px; margin: auto; }
+.start-story .start-top { right: 8px; left: 8px; width: auto; height: 3px; border-radius: 0; background: repeating-linear-gradient(90deg, #fff 0 calc(33.3% - 3px), transparent calc(33.3% - 3px) 33.3%); }
+.start-story .start-bottom { display: none; }
+.start-other { flex: 1 1 74px; }
+.start-other .start-art { width: 100%; background: none; box-shadow: none; border: 2px dashed var(--line); color: var(--ink-2); }
+
+/* přehled rozvržení */
+.lay-tabs { position: sticky; top: -6px; z-index: 2; background: var(--paper); margin: -6px -20px 6px; padding: 4px 14px; height: 48px; }
+.lay-tabs .tab { min-width: 40px; }
+.lay-all section + section { margin-top: 26px; }
+.lay-all h3 { margin-bottom: 12px; }
+.lay-grid { display: grid; gap: 12px; justify-items: start; }
+.lay { display: block; border-radius: 5px; }
+.lay canvas, .lay-word { display: block; border-radius: 5px; overflow: hidden; }
+.lay:active canvas, .lay:active .lay-word { opacity: .7; }
+.lay[aria-pressed="true"] canvas { outline: 3px solid var(--tomato); outline-offset: 2px; }
+.lay-word { display: grid; place-content: center; justify-items: center; gap: 5px; text-align: center; font-size: 14px; font-weight: 700; line-height: 1.15; background: #fff; box-shadow: inset 0 0 0 1.5px var(--line); }
+.lay-auto { background: var(--tomato); color: #fff; box-shadow: none; }
+
 .menu-note { margin-top: 12px; }
 
 .arrange-view { height: 236px; display: grid; place-items: center; margin-bottom: 16px; }
