@@ -62,46 +62,54 @@ try {
   site = await pages();
   await page.goto(site.url);
   await click('.btn', 'Nové leporelo');
-  await click('.tpl', 'Šňůra');
+  await click('.formats button', '3:4');
   await sleep(400);
   // galerii v automatu otevřít nejde, soubory proto vložíme do pole přímo
   await page.evaluate(() => { HTMLInputElement.prototype.click = function () { window.picker = this; }; });
-  await click('.tool', 'Fotky');
-  await page.evaluate(async () => {
-    const dt = new DataTransfer();
-    for (let i = 0; i < 6; i++) {
-      const c = document.createElement('canvas'); c.width = 1600; c.height = 1200;
-      const x = c.getContext('2d'); x.fillStyle = `hsl(${i * 60} 70% 50%)`; x.fillRect(0, 0, 1600, 1200); x.fillStyle = '#fff'; x.font = '600px sans-serif'; x.fillText(String(i + 1), 600, 800);
-      dt.items.add(new File([await new Promise((ok) => c.toBlob(ok, 'image/jpeg'))], `${i}.jpg`, { type: 'image/jpeg' }));
-    }
-    window.picker.files = dt.files;
-    window.picker.dispatchEvent(new Event('change'));
-    await new Promise((r) => setTimeout(r, 200));
-    while (document.querySelector('.toast')) await new Promise((r) => setTimeout(r, 100));
-  });
+  const add = async (n) => {
+    await click('.tool', 'Fotky');
+    await page.evaluate(async (n) => {
+      const dt = new DataTransfer();
+      for (let i = 0; i < n; i++) {
+        const c = document.createElement('canvas'), wide = i % 2 === 0; c.width = wide ? 1800 : 1200; c.height = wide ? 1200 : 1800;
+        const x = c.getContext('2d'); x.fillStyle = `hsl(${i * 60} 70% 50%)`; x.fillRect(0, 0, 1800, 1800); x.fillStyle = '#fff'; x.font = '600px sans-serif'; x.fillText(String(i + 1), 400, 900);
+        dt.items.add(new File([await new Promise((ok) => c.toBlob(ok, 'image/jpeg'))], `${i}.jpg`, { type: 'image/jpeg' }));
+      }
+      window.picker.files = dt.files;
+      window.picker.dispatchEvent(new Event('change'));
+      for (let i = 0; i < 150 && !document.querySelector('dialog[open]'); i++) await new Promise((r) => setTimeout(r, 100));
+    }, n);
+    await sleep(300);
+  };
   const read = () => page.evaluate(() => new Promise((ok, fail) => {
     const r = indexedDB.open('leporelo');
     r.onerror = () => fail(r.error);
     r.onsuccess = () => { const q = r.result.transaction('projects').objectStore('projects').getAll(); q.onsuccess = () => { r.result.close(); ok(q.result[0].doc); }; };
   }));
-  await sleep(1300);
+  await add(6);
+  await click('dialog .btn-main');
+  await sleep(1500);
   let d = await read();
-  check('WebKit: fotky vyplní rámečky a uloží se do IndexedDB', d.layers.filter((l) => l.asset).length === 6);
+  check('WebKit: 6 fotek rozložených a uložených do IndexedDB', d.frames === 2 && d.layers.length === 6 && d.layers.every((l) => l.asset && l.grid));
+  await click('.tool', 'Rozvržení');
+  await sleep(400);
   const r = await page.evaluate(() => { const b = document.querySelector('.stage').getBoundingClientRect(); return [b.x, b.y, b.width, b.height]; });
-  const c = [Math.round(r[0] + r[2] / 2 - 10), Math.round(r[1] + r[3] / 2 - 30)];
+  const c = [Math.round(r[0] + r[2] / 2 - 60), Math.round(r[1] + r[3] / 2 - 120)];
   await drag(c);
-  await drag(c, [c[0] + 60, c[1] + 40]);
-  await sleep(1000);
-  const e = await read();
-  const moved = e.layers.find((l, i) => l.x !== d.layers[i].x);
-  check('WebKit: výběr klepnutím a posun', !!moved, moved && `o ${Math.round(moved.x - d.layers.find((l) => l.id === moved.id).x)} jednotek`);
+  await click('.tool', 'Úpravy');
+  await click('.filter-chip', 'Černobílá');
+  await click('.tab', 'Kontrast');
+  await click('.tool', 'Styl');
+  await sleep(1200);
+  d = await read();
+  check('WebKit: výběr klepnutím a barevné úpravy', d.layers.filter((l) => l.adj?.sat === -1).length === 1);
   if (process.env.SHOT) (await import('node:fs')).writeFileSync(process.env.SHOT, Buffer.from(await wd('GET', `${sid}/screenshot`), 'base64'));
   await click('.topbar .btn', 'Export');
   const sizes = await page.evaluate(async () => {
     while (!document.querySelector('.thumbs')) await new Promise((r) => setTimeout(r, 100));
     return Promise.all([...document.querySelectorAll('.thumbs img')].map(async (i) => { i.loading = 'eager'; await i.decode(); return `${i.naturalWidth}×${i.naturalHeight}`; }));
   });
-  check('WebKit: export 5 snímků', sizes.length === 5 && sizes.every((x) => x === '1080×1350'), sizes[0]);
+  check('WebKit: export', sizes.length === 2 && sizes.every((x) => x === '1080×1440'), sizes.join());
   if (process.env.SHOT) (await import('node:fs')).writeFileSync(process.env.SHOT.replace('.png', '-2.png'), Buffer.from(await wd('GET', `${sid}/screenshot`), 'base64'));
   const sw = await page.evaluate(async () => { if (!navigator.serviceWorker) return null; await navigator.serviceWorker.ready; return (await caches.keys()).join(); });
   if (sw === null) console.log('  --   WebKit: service worker není v této verzi zapnutý');

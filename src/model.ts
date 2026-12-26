@@ -5,10 +5,20 @@
  * díky tomu je historie (zpět/znovu) jen seznam referencí.
  */
 export const FRAME_W = 1080;
-export const MIN_FRAMES = 2;
+export const MIN_FRAMES = 1;
 export const MAX_FRAMES = 20;
 
-export type Ratio = '4:5' | '1:1';
+export type Ratio = '3:4' | '9:16' | '4:5' | '1:1' | '4:3' | '16:9' | '5:4';
+
+/** Výška snímku při šířce 1080. */
+const HEIGHT: Record<Ratio, number> = { '3:4': 1440, '9:16': 1920, '4:5': 1350, '1:1': 1080, '4:3': 810, '16:9': 608, '5:4': 864 };
+/** Nabídka formátů v pořadí důležitosti; výchozí je na výšku. */
+export const FORMATS: { up: Ratio; wide: Ratio; use: string }[] = [
+  { up: '3:4', wide: '4:3', use: 'Příspěvek' },
+  { up: '9:16', wide: '16:9', use: 'Stories' },
+  { up: '4:5', wide: '5:4', use: 'Příspěvek' },
+  { up: '1:1', wide: '1:1', use: 'Čtverec' },
+];
 export type Mask = 'rect' | 'circle' | 'arch';
 export type Align = 'left' | 'center' | 'right';
 export type FontId = 'grotesk' | 'plakat' | 'oblouk' | 'kniha' | 'moda' | 'rukopis' | 'stroj' | 'mriz';
@@ -36,12 +46,38 @@ export interface PhotoLayer extends Base {
   cx: number;
   cy: number;
   cz: number;
+  /** narovnání a otočení obsahu uvnitř rámečku (radiány), zrcadlení */
+  ct?: number;
+  fx?: boolean;
+  fy?: boolean;
+  /** barevné úpravy; bez nich se kreslí originál */
+  adj?: Adjust;
+  /** styl: zaoblení a rámeček v jednotkách plátna, stín a průhlednost 0–1 */
+  r?: number;
+  bw?: number;
+  bc?: string;
+  sh?: number;
+  op?: number;
+  /** mřížka, do které fotka patří; pozici a velikost pak určuje ona */
+  grid?: string;
   /** barva prázdného rámečku */
   tint?: string;
-  /** bílý okraj jako podíl šířky */
-  mat?: number;
-  /** barva kolíčku na šňůře */
-  peg?: string;
+}
+
+/** Všechny hodnoty −1 až 1, 0 = beze změny (vig a fade 0 až 1). */
+export interface Adjust {
+  bri?: number; con?: number; sat?: number; tmp?: number; hi?: number; lo?: number; vig?: number; fade?: number;
+}
+
+/** Strom rozvržení: `r` = řádky pod sebou, `c` = sloupce vedle sebe, `l` = vrstva s fotkou. */
+export type Tree = { l: string } | { d: 'r' | 'c'; w: number[]; k: Tree[] };
+
+export interface Grid {
+  id: string;
+  frame: number;
+  tree: Tree;
+  gap: number;
+  margin: number;
 }
 
 export interface TextLayer extends Base {
@@ -76,6 +112,7 @@ export interface Doc {
   frames: number;
   bg: string;
   layers: Layer[];
+  grids: Grid[];
 }
 
 export interface Project {
@@ -86,7 +123,7 @@ export interface Project {
   doc: Doc;
 }
 
-export const frameH = (ratio: Ratio): number => (ratio === '4:5' ? 1350 : 1080);
+export const frameH = (ratio: Ratio): number => HEIGHT[ratio];
 export const stripW = (doc: Doc): number => doc.frames * FRAME_W;
 
 export const uid = (): string =>
@@ -95,7 +132,7 @@ export const uid = (): string =>
 export const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
 
 export function emptyDoc(ratio: Ratio, frames: number): Doc {
-  return { ratio, frames, bg: '#FFFFFF', layers: [] };
+  return { ratio, frames, bg: '#FFFFFF', layers: [], grids: [] };
 }
 
 export function patchLayer(doc: Doc, id: string, patch: (l: Layer) => Layer): Doc {
@@ -109,25 +146,6 @@ export function patchLayer(doc: Doc, id: string, patch: (l: Layer) => Layer): Do
   return changed ? { ...doc, layers } : doc;
 }
 
-export function removeLayer(doc: Doc, id: string): Doc {
-  return { ...doc, layers: doc.layers.filter((l) => l.id !== id) };
-}
-
-export function duplicateLayer(doc: Doc, id: string): { doc: Doc; id: string } | null {
-  const i = doc.layers.findIndex((l) => l.id === id);
-  if (i < 0) return null;
-  const src = doc.layers[i];
-  const copy: Layer = {
-    ...src,
-    id: uid(),
-    x: clamp(src.x + 60, 0, stripW(doc)),
-    y: clamp(src.y + 60, 0, frameH(doc.ratio)),
-  };
-  const layers = doc.layers.slice();
-  layers.splice(i + 1, 0, copy);
-  return { doc: { ...doc, layers }, id: copy.id };
-}
-
 /** Přesune vrstvu na pozici `to` v pořadí (0 = úplně vzadu). */
 export function moveLayer(doc: Doc, id: string, to: number): Doc {
   const from = doc.layers.findIndex((l) => l.id === id);
@@ -138,18 +156,6 @@ export function moveLayer(doc: Doc, id: string, to: number): Doc {
   const [l] = layers.splice(from, 1);
   layers.splice(target, 0, l);
   return { ...doc, layers };
-}
-
-/** Změna formátu: obsah zůstane svisle vystředěný. */
-export function setRatio(doc: Doc, ratio: Ratio): Doc {
-  if (doc.ratio === ratio) return doc;
-  const dy = (frameH(ratio) - frameH(doc.ratio)) / 2;
-  return { ...doc, ratio, layers: doc.layers.map((l) => ({ ...l, y: l.y + dy })) };
-}
-
-export function setFrames(doc: Doc, frames: number): Doc {
-  const n = clamp(Math.round(frames), MIN_FRAMES, MAX_FRAMES);
-  return n === doc.frames ? doc : { ...doc, frames: n };
 }
 
 /** Zvětší vrstvu kolem jejího středu; text i zalomení se škálují společně. */
@@ -167,33 +173,44 @@ export function scaleLayer<T extends Layer>(l: T, k: number): T {
   return { ...b, w: b.w * kk, h: b.h * kk } as T;
 }
 
-/** Výřez nikdy neodkryje prázdné místo uvnitř rámečku. */
+/** Měřítko, při kterém (i natočený) obsah přesně pokryje rámeček. */
+export function coverScale(l: PhotoLayer): number {
+  const c = Math.abs(Math.cos(l.ct ?? 0)), s = Math.abs(Math.sin(l.ct ?? 0));
+  return Math.max((l.w * c + l.h * s) / l.iw, (l.w * s + l.h * c) / l.ih);
+}
+
+/** Výřez nikdy neodkryje prázdné místo uvnitř rámečku, ani když je fotka natočená. */
 export function clampCrop(l: PhotoLayer): PhotoLayer {
   const cz = clamp(l.cz, 1, 8);
   if (!l.iw || !l.ih) return { ...l, cx: 0, cy: 0, cz };
-  const s = Math.max(l.w / l.iw, l.h / l.ih) * cz;
-  const mx = Math.max(0, (l.iw * s - l.w) / 2 / l.w);
-  const my = Math.max(0, (l.ih * s - l.h) / 2 / l.h);
-  return { ...l, cz, cx: clamp(l.cx, -mx, mx), cy: clamp(l.cy, -my, my) };
+  const k = coverScale(l) * cz, a = l.ct ?? 0, c = Math.cos(a), s = Math.sin(a);
+  const bx = (l.w * Math.abs(c) + l.h * Math.abs(s)) / 2, by = (l.w * Math.abs(s) + l.h * Math.abs(c)) / 2;
+  const mx = Math.max(0, (l.iw * k) / 2 - bx), my = Math.max(0, (l.ih * k) / 2 - by);
+  // posun se omezuje v osách fotky, ne rámečku
+  const x = l.cx * l.w, y = l.cy * l.h;
+  const u = clamp(x * c + y * s, -mx, mx), v = clamp(-x * s + y * c, -my, my);
+  return { ...l, cz, cx: (u * c - v * s) / l.w, cy: (u * s + v * c) / l.h };
+}
+
+/** Změní rozměr rámečku a nechá obsah, pokud to jde, stát na místě. */
+export function resizeBox(l: PhotoLayer, x: number, y: number, w: number, h: number): PhotoLayer {
+  const next = { ...l, x, y, w, h };
+  if (!l.iw) return next;
+  const k = coverScale(l) * l.cz, a = -l.rot, c = Math.cos(a), s = Math.sin(a);
+  const dx = x - l.x, dy = y - l.y;
+  return clampCrop({
+    ...next, cz: k / coverScale(next),
+    cx: (l.cx * l.w - (dx * c - dy * s)) / w, cy: (l.cy * l.h - (dx * s + dy * c)) / h,
+  });
 }
 
 export function putPhoto(l: PhotoLayer, asset: string, iw: number, ih: number): PhotoLayer {
-  return { ...l, asset, iw, ih, cx: 0, cy: 0, cz: 1 };
+  return { ...l, asset, iw, ih, cx: 0, cy: 0, cz: 1, ct: 0, fx: false, fy: false };
 }
 
-/** Nová samostatná fotka. Panorama vyplní výšku a přejde přes víc snímků. */
-export function freePhoto(doc: Doc, asset: string, iw: number, ih: number, frame: number): PhotoLayer {
-  const H = frameH(doc.ratio);
-  const f = clamp(frame, 0, doc.frames - 1);
-  const aspect = iw / ih;
-  const base = { id: uid(), type: 'photo' as const, rot: 0, mask: 'rect' as const, asset, iw, ih, cx: 0, cy: 0, cz: 1 };
-  if (aspect >= 1.9) {
-    const w = H * aspect;
-    return { ...base, w, h: H, x: f * FRAME_W + w / 2, y: H / 2 };
-  }
-  const k = Math.min((FRAME_W * 0.86) / iw, (H * 0.86) / ih);
-  return { ...base, w: iw * k, h: ih * k, x: (f + 0.5) * FRAME_W, y: H / 2 };
-}
+export const newPhoto = (asset: string, iw: number, ih: number): PhotoLayer => ({
+  id: uid(), type: 'photo', x: 0, y: 0, w: iw, h: ih, rot: 0, mask: 'rect', asset, iw, ih, cx: 0, cy: 0, cz: 1,
+});
 
 export function newText(doc: Doc, text: string, x: number): TextLayer {
   return {

@@ -1,4 +1,4 @@
-import { preview } from '../assets';
+import { layerPic } from '../assets';
 import { frameH, FRAME_W, type Doc } from '../model';
 import { drawSlice } from '../render';
 import { h, iconButton } from './dom';
@@ -25,7 +25,7 @@ export function openPreview(doc: Doc, start: number, onClose: (frame: number) =>
       const k = Math.min(1, w / FRAME_W);
       c.width = Math.round(FRAME_W * k);
       c.height = Math.round(H * k);
-      drawSlice(c.getContext('2d')!, doc, preview, j * FRAME_W, FRAME_W, c.width / FRAME_W, false);
+      drawSlice(c.getContext('2d')!, doc, layerPic, j * FRAME_W, FRAME_W, c.width / FRAME_W, false);
     });
   };
   const dlg = h('dialog', { class: 'pv', aria: { label: 'Náhled' } },

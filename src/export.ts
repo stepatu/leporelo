@@ -1,7 +1,8 @@
+import { applyAdjust, needsPixels } from './adjust';
 import { freeCanvas, FullLoader, makeCanvas, toBlob } from './assets';
 import { loadFonts } from './fonts';
-import { frameH, FRAME_W, slug, type Doc } from './model';
-import { drawLayer, frameLayers } from './render';
+import { frameH, FRAME_W, slug, type Doc, type PhotoLayer } from './model';
+import { drawContent, drawLayer, frameLayers, layerBounds } from './render';
 
 export const JPEG_QUALITY = 0.92;
 
@@ -20,9 +21,37 @@ export async function renderFrame(doc: Doc, i: number, ctx: CanvasRenderingConte
   for (const l of frameLayers(doc, i)) {
     const pic = l.type === 'photo' && l.asset ? await photos.get(l.asset) : null;
     if (l.type === 'photo' && !pic) continue;
+    const flat = l.type === 'photo' && pic && needsPixels(l.adj) ? tune(l, pic, i, H) : undefined;
     ctx.setTransform(1, 0, 0, 1, -i * FRAME_W, 0);
-    drawLayer(ctx, l, pic, false);
+    drawLayer(ctx, l, pic, false, flat);
   }
+}
+
+let work: CanvasRenderingContext2D | null = null;
+
+/**
+ * Upravená fotka jen v ploše jednoho snímku. Přepočet se tak vejde do paměti
+ * i u velkých fotek a na hranách dvou snímků vyjde stejně.
+ */
+function tune(l: PhotoLayer, pic: CanvasImageSource, i: number, H: number): HTMLCanvasElement {
+  work ??= makeCanvas(FRAME_W, H)[1];
+  const c = work.canvas;
+  if (c.width !== FRAME_W || c.height !== H) { c.width = FRAME_W; c.height = H; }
+  work.setTransform(1, 0, 0, 1, 0, 0);
+  work.clearRect(0, 0, FRAME_W, H);
+  work.imageSmoothingQuality = 'high';
+  work.translate(l.x - i * FRAME_W, l.y);
+  work.rotate(l.rot);
+  drawContent(work, l, pic);
+  const b = layerBounds(l);
+  const x = Math.max(0, Math.floor(b.l - i * FRAME_W) - 1), y = Math.max(0, Math.floor(b.t) - 1);
+  const w = Math.min(FRAME_W, Math.ceil(b.r - i * FRAME_W) + 1) - x, h = Math.min(H, Math.ceil(b.b) + 1) - y;
+  if (w > 0 && h > 0) {
+    const d = work.getImageData(x, y, w, h);
+    applyAdjust(d.data, d.data, l.adj!);
+    work.putImageData(d, x, y);
+  }
+  return c;
 }
 
 export async function renderFrames(
@@ -45,6 +74,7 @@ export async function renderFrames(
   } finally {
     photos.close();
     freeCanvas(canvas);
+    if (work) { freeCanvas(work.canvas); work = null; }
   }
   return files;
 }

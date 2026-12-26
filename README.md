@@ -6,22 +6,24 @@ Běží celá v telefonu: žádný server, žádné přihlášení, funguje i of
 
 ## Co umí
 
-- pás o 2–20 snímcích, formát 4:5 (1080 × 1350) nebo 1:1 (1080 × 1080)
-- víc fotek z galerie najednou, posun, zvětšení a otočení prsty, výřez uvnitř rámečku
-- fotky, text i tvary můžou přesahovat přes hrany snímků
-- vrstvy dopředu, dozadu, duplikovat, smazat; zpět a znovu
-- text v osmi písmech s češtinou, barva pozadí, šest šablon
+- **víc fotek na jeden snímek:** 1–9 fotek v 57 rozvrženích, nebo automaticky podle poměru stran; mezery, okraj, rohy
+- **stránky:** 1–20 snímků, přidat vlevo i vpravo, duplikovat, přesunout, smazat
+- **formáty:** 3:4, 9:16, 4:5 a 1:1, na výšku i na šířku
+- **nastavení fotky:** výměna, výřez s narovnáním a zrcadlením, filtry, jas, kontrast, stíny, světla, sytost, teplota,
+  vinětace, rámeček, rohy, stín, krytí
+- volné fotky, text a tvary přes hrany snímků, vrstvy, zpět a znovu
 - náhled s přejížděním, export do JPG přes sdílení nebo stažení
 
 ## Ovládání
 
 | Gesto | Co udělá |
 | --- | --- |
-| tah jedním prstem | listuje pásem; u vybrané vrstvy ji posouvá |
+| tah jedním prstem | listuje pásem; vybranou vrstvu posouvá, u fotky v rozvržení hýbe výřezem |
 | dva prsty | přiblíží plátno; vybranou vrstvu zvětší a otočí |
-| klepnutí | vybere vrstvu, prázdný rámeček otevře galerii |
-| další klepnutí na vybranou | u fotky výřez, u textu úprava |
-| tažení po dolním přehledu | rychlý přesun po pásu |
+| podržení fotky a tah | prohodí ji s jinou, i mezi snímky |
+| tah za čáru mezi fotkami | změní velikost polí |
+| klepnutí na vybranou | u fotky výřez, u textu úprava |
+| záložka pod snímkem | klepnutí otevře nabídku, tažení snímek přesune |
 
 ## Vývoj
 
@@ -58,7 +60,9 @@ takže na názvu repozitáře nezáleží. S účtem zdarma musí být repozitá
 | `src/export.ts` | export: každý snímek zvlášť na jedno malé plátno |
 | `src/assets.ts` | načtení fotek, náhledy a plné rozlišení |
 | `src/store.ts` | IndexedDB |
-| `src/templates.ts` | šablony jako funkce počtu snímků a formátu |
+| `src/grid.ts` | rozvržení fotek jako strom řádků a sloupců, automatický výběr |
+| `src/ops.ts` | snímky, vkládání fotek, změna formátu |
+| `src/adjust.ts` | barevné úpravy po pixelech (Safari neumí `ctx.filter`) |
 | `src/sw.js`, `vite.config.ts` | offline režim a seznam souborů k uložení |
 
 **Limity iOS.** Plátno v Safari smí mít nejvýš 16,7 Mpx. Fotky se proto ukládají

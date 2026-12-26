@@ -1,4 +1,5 @@
-import { uid } from './model';
+import { adjustKey, applyAdjust, needsPixels } from './adjust';
+import { uid, type PhotoLayer } from './model';
 import { getAsset, putAsset, type AssetRec } from './store';
 
 /**
@@ -15,22 +16,87 @@ export function fitArea(w: number, h: number, area: number): { w: number; h: num
   return { w: Math.max(1, Math.round(w * k)), h: Math.max(1, Math.round(h * k)) };
 }
 
+/** Chyba s krokem, ve kterém nastala – aby šlo poznat, proč fotka z telefonu neprošla. */
+export class PhotoError extends Error {
+  constructor(readonly step: 'prázdná' | 'čtení' | 'dekódování' | 'zmenšení' | 'uložení', readonly info: string) {
+    super(`${step}: ${info}`);
+  }
+}
+
+const loadImage = (src: string): Promise<HTMLImageElement> =>
+  new Promise((ok, fail) => {
+    const img = new Image();
+    img.onload = () => (img.naturalWidth ? ok(img) : fail(new Error('nulový rozměr')));
+    img.onerror = () => fail(new Error('img onerror'));
+    img.src = src;
+  });
+
 export async function decode(blob: Blob): Promise<{ img: HTMLImageElement; free: () => void }> {
   const url = URL.createObjectURL(blob);
-  const img = new Image();
   try {
-    await new Promise<void>((ok, fail) => {
-      img.onload = () => ok();
-      img.onerror = () => fail(new Error('Obrázek nejde přečíst'));
-      img.src = url;
-    });
+    const img = await loadImage(url);
     await img.decode().catch(() => undefined);
-    if (!img.naturalWidth) throw new Error('Obrázek nejde přečíst');
+    return { img, free: () => { URL.revokeObjectURL(url); img.src = ''; } };
   } catch (e) {
     URL.revokeObjectURL(url);
     throw e;
   }
-  return { img, free: () => { URL.revokeObjectURL(url); img.src = ''; } };
+}
+
+/** Skutečný typ podle obsahu; iOS občas pošle prázdný nebo nesprávný. */
+export function sniff(b: Uint8Array): string {
+  const s = String.fromCharCode(...b.subarray(0, 16));
+  if (b[0] === 0xff && b[1] === 0xd8) return 'image/jpeg';
+  if (s.startsWith('\x89PNG')) return 'image/png';
+  if (s.startsWith('GIF8')) return 'image/gif';
+  if (s.startsWith('RIFF') && s.slice(8, 12) === 'WEBP') return 'image/webp';
+  if (s.slice(4, 8) === 'ftyp') return /avi[fs]/.test(s.slice(8, 12)) ? 'image/avif' : 'image/heic';
+  return '';
+}
+
+/** Celý soubor hned do paměti; odkaz na soubor z galerie může v iOS přestat platit. */
+async function readBytes(file: Blob): Promise<ArrayBuffer> {
+  let why = '';
+  try {
+    const buf = await file.arrayBuffer();
+    if (buf.byteLength) return buf;
+  } catch (e) { why = e instanceof Error ? e.name : ''; }
+  const buf = await new Promise<ArrayBuffer | null>((ok) => {
+    const r = new FileReader();
+    r.onload = () => ok(r.result as ArrayBuffer);
+    r.onerror = () => { why = r.error?.name ?? why; ok(null); };
+    r.readAsArrayBuffer(file);
+  });
+  if (!buf) throw new PhotoError('čtení', why || 'soubor nejde otevřít');
+  if (!buf.byteLength) throw new PhotoError('prázdná', 'telefon poslal prázdný soubor');
+  return buf;
+}
+
+type Source = { pic: CanvasImageSource; w: number; h: number; free: () => void };
+
+/** Tři nezávislé cesty, jak obrázek rozbalit. */
+async function decodeAny(blob: Blob): Promise<Source> {
+  const errs: string[] = [];
+  const note = (e: unknown) => { errs.push(e instanceof Error ? e.message || e.name : String(e)); };
+  try {
+    const { img, free } = await decode(blob);
+    return { pic: img, w: img.naturalWidth, h: img.naturalHeight, free };
+  } catch (e) { note(e); }
+  try {
+    const bm = await createImageBitmap(blob);
+    return { pic: bm, w: bm.width, h: bm.height, free: () => bm.close() };
+  } catch (e) { note(e); }
+  try {
+    const url = await new Promise<string>((ok, fail) => {
+      const r = new FileReader();
+      r.onload = () => ok(String(r.result));
+      r.onerror = () => fail(r.error);
+      r.readAsDataURL(blob);
+    });
+    const img = await loadImage(url);
+    return { pic: img, w: img.naturalWidth, h: img.naturalHeight, free: () => { img.src = ''; } };
+  } catch (e) { note(e); }
+  throw new PhotoError('dekódování', errs.join(', '));
 }
 
 export function toBlob(c: HTMLCanvasElement, type: string, q?: number): Promise<Blob> {
@@ -55,11 +121,21 @@ function hasAlpha(ctx: CanvasRenderingContext2D, w: number, h: number): boolean 
   return false;
 }
 
-async function resized(img: HTMLImageElement, w: number, h: number, type: string, q: number): Promise<Blob> {
-  const [c, ctx] = makeCanvas(w, h);
-  ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(img, 0, 0, w, h);
-  try { return await toBlob(c, type, q); } finally { freeCanvas(c); }
+/** Zmenší obrázek; když telefonu nestačí paměť, zkusí to znovu v menším. */
+async function resized(src: Source, area: number, type: string, q: number): Promise<{ blob: Blob; w: number; h: number }> {
+  let why = '';
+  for (const k of [1, 0.55, 0.25]) {
+    const { w, h } = fitArea(src.w, src.h, area * k);
+    let c: HTMLCanvasElement | null = null;
+    try {
+      let ctx: CanvasRenderingContext2D;
+      [c, ctx] = makeCanvas(w, h);
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(src.pic, 0, 0, w, h);
+      return { blob: await toBlob(c, type, q), w, h };
+    } catch (e) { why = e instanceof Error ? e.message : String(e); } finally { if (c) freeCanvas(c); }
+  }
+  throw new PhotoError('zmenšení', why);
 }
 
 const previews = new Map<string, HTMLImageElement>();
@@ -70,36 +146,76 @@ const keepUrl = async (id: string, blob: Blob): Promise<void> => {
 export const preview = (id: string): HTMLImageElement | null => previews.get(id) ?? null;
 
 export async function importPhoto(file: File): Promise<{ id: string; w: number; h: number }> {
-  const { img, free } = await decode(file);
+  const bytes = await readBytes(file);
+  const mime = sniff(new Uint8Array(bytes, 0, Math.min(16, bytes.byteLength))) || file.type;
+  const src = await decodeAny(new Blob([bytes], { type: mime })).catch((e: unknown) => {
+    throw e instanceof PhotoError ? new PhotoError(e.step, `${mime || 'neznámý typ'}, ${(bytes.byteLength / 1e6).toFixed(1)} MB, ${e.info}`) : e;
+  });
   try {
-    const nw = img.naturalWidth, nh = img.naturalHeight;
-    const full = fitArea(nw, nh, FULL_AREA);
-    const prev = fitArea(nw, nh, PREVIEW_AREA);
-
     let alpha = false;
-    if (file.type !== 'image/jpeg' && !/hei[cf]/.test(file.type)) {
-      const s = fitArea(nw, nh, 120_000);
+    if (['image/png', 'image/webp', 'image/avif', 'image/gif'].includes(mime)) {
+      const s = fitArea(src.w, src.h, 120_000);
       const [c, ctx] = makeCanvas(s.w, s.h);
-      ctx.drawImage(img, 0, 0, s.w, s.h);
+      ctx.drawImage(src.pic, 0, 0, s.w, s.h);
       alpha = hasAlpha(ctx, s.w, s.h);
       freeCanvas(c);
     }
     const type = alpha ? 'image/png' : 'image/jpeg';
-    const keep = full.w === nw && file.size <= KEEP_BYTES && ['image/jpeg', 'image/png', 'image/webp'].includes(file.type);
-    const fullBlob: Blob = keep ? file : await resized(img, full.w, full.h, type, 0.93);
-    const prevBlob = await resized(img, prev.w, prev.h, type, 0.86);
-
+    const keep = src.w * src.h <= FULL_AREA * 1.01 && bytes.byteLength <= KEEP_BYTES && ['image/jpeg', 'image/png', 'image/webp'].includes(mime);
+    const full = keep ? { blob: new Blob([bytes], { type: mime }), w: src.w, h: src.h } : await resized(src, FULL_AREA, type, 0.93);
+    const prev = await resized(src, PREVIEW_AREA, type, 0.86);
     const rec: AssetRec = {
       id: uid(), w: full.w, h: full.h, created: Date.now(),
-      type: fullBlob.type, full: await fullBlob.arrayBuffer(),
-      prevType: prevBlob.type, prev: await prevBlob.arrayBuffer(),
+      type: full.blob.type, full: keep ? bytes : await full.blob.arrayBuffer(),
+      prevType: prev.blob.type, prev: await prev.blob.arrayBuffer(),
     };
-    await putAsset(rec);
-    await keepUrl(rec.id, prevBlob);
+    try { await putAsset(rec); } catch (e) {
+      if (e instanceof DOMException && e.name === 'QuotaExceededError') throw e;
+      throw new PhotoError('uložení', e instanceof Error ? `${e.name} ${e.message}` : 'databáze');
+    }
+    await keepUrl(rec.id, prev.blob);
     return { id: rec.id, w: rec.w, h: rec.h };
   } finally {
-    free();
+    src.free();
   }
+}
+
+// ---------- barevně upravené náhledy ----------
+
+const tuned = new Map<string, { key: string; canvas: HTMLCanvasElement }>();
+let raw: { asset: string; data: ImageData } | null = null;
+const TUNED_MAX = 24;
+
+/** Náhled fotky včetně úprav. Přepočítá se, jen když se úpravy změní. */
+export function layerPic(l: PhotoLayer): CanvasImageSource | null {
+  const img = l.asset ? preview(l.asset) : null;
+  if (!img || !l.asset || !l.adj || !needsPixels(l.adj)) return img;
+  const key = `${l.asset}|${adjustKey(l.adj)}`, hit = tuned.get(l.id);
+  if (hit?.key === key) return hit.canvas;
+  if (raw?.asset !== l.asset) {
+    const s = fitArea(img.naturalWidth, img.naturalHeight, 1_100_000);
+    const [c, ctx] = makeCanvas(s.w, s.h);
+    ctx.drawImage(img, 0, 0, s.w, s.h);
+    raw = { asset: l.asset, data: ctx.getImageData(0, 0, s.w, s.h) };
+    freeCanvas(c);
+  }
+  const { width: w, height: h } = raw.data;
+  let canvas = hit?.canvas;
+  if (!canvas || canvas.width !== w || canvas.height !== h) {
+    if (canvas) freeCanvas(canvas);
+    [canvas] = makeCanvas(w, h);
+  }
+  const ctx = canvas.getContext('2d')!, out = ctx.createImageData(w, h);
+  applyAdjust(raw.data.data, out.data, l.adj);
+  ctx.putImageData(out, 0, 0);
+  tuned.delete(l.id);
+  tuned.set(l.id, { key, canvas });
+  if (tuned.size > TUNED_MAX) {
+    const [old, v] = tuned.entries().next().value!;
+    freeCanvas(v.canvas);
+    tuned.delete(old);
+  }
+  return canvas;
 }
 
 /** Načte náhledy pro editor; vrací počet fotek, které v úložišti chybí. */
@@ -117,6 +233,9 @@ export async function loadPreviews(ids: string[]): Promise<number> {
 export function dropPreviews(): void {
   for (const img of previews.values()) URL.revokeObjectURL(img.src);
   previews.clear();
+  for (const t of tuned.values()) freeCanvas(t.canvas);
+  tuned.clear();
+  raw = null;
 }
 
 /** Plné rozlišení pro export. V paměti jsou nejvýš dvě rozbalené fotky naráz. */

@@ -5,11 +5,14 @@
 import { boundsOf, type Box } from './geometry';
 import { cssFont, fontDef } from './fonts';
 import { layoutText } from './text';
-import { frameH, FRAME_W, type Doc, type Layer, type PhotoLayer, type ShapeLayer, type TextLayer } from './model';
+import { coverScale, frameH, FRAME_W, type Doc, type Layer, type PhotoLayer, type ShapeLayer, type TextLayer } from './model';
 
 export type Pic = CanvasImageSource | null;
-export type GetPic = (asset: string) => Pic;
+export type GetPic = (l: PhotoLayer) => Pic;
 type Ctx = CanvasRenderingContext2D;
+
+/** rozostření plného stínu v jednotkách plátna */
+const SHADOW = 60;
 
 export function sizeOf(l: Layer): { w: number; h: number } {
   if (l.type !== 'text') return { w: l.w, h: l.h };
@@ -17,15 +20,18 @@ export function sizeOf(l: Layer): { w: number; h: number } {
   return { w: t.w * l.size, h: t.h * l.size };
 }
 
-/** Viditelné ohraničení včetně bílého okraje a kolíčku. */
+/** Viditelné ohraničení včetně stínu a tloušťky čáry. */
 export function layerBounds(l: Layer): Box {
   const { w, h } = sizeOf(l);
-  const m = l.type === 'photo' ? l.w * ((l.mat ?? 0) + (l.peg ? 0.14 : 0)) : l.type === 'shape' && l.stroke ? l.stroke : 0;
+  const m = l.type === 'photo' ? (l.sh ? SHADOW * 1.6 : 0) : l.type === 'shape' && l.stroke ? l.stroke : 0;
   return boundsOf(l, w + 2 * m, h + 2 * m);
 }
 
-export function maskPath(ctx: Ctx, l: Pick<PhotoLayer, 'mask' | 'w' | 'h'>): void {
-  const { w, h } = l;
+type MaskBox = Pick<PhotoLayer, 'mask' | 'w' | 'h' | 'r'>;
+
+/** `grow` rozšíří tvar na všechny strany (záporné číslo zmenší). */
+export function maskPath(ctx: Ctx, l: MaskBox, grow = 0): void {
+  const w = Math.max(0, l.w + 2 * grow), h = Math.max(0, l.h + 2 * grow);
   ctx.beginPath();
   if (l.mask === 'circle') ctx.ellipse(0, 0, w / 2, h / 2, 0, 0, Math.PI * 2);
   else if (l.mask === 'arch') {
@@ -35,43 +41,66 @@ export function maskPath(ctx: Ctx, l: Pick<PhotoLayer, 'mask' | 'w' | 'h'>): voi
     ctx.ellipse(0, -h / 2 + r, w / 2, r, 0, Math.PI, 0);
     ctx.lineTo(w / 2, h / 2);
     ctx.closePath();
-  } else ctx.rect(-w / 2, -h / 2, w, h);
+  } else if (l.r) ctx.roundRect(-w / 2, -h / 2, w, h, Math.max(0, Math.min(l.r + grow, w / 2, h / 2)));
+  else ctx.rect(-w / 2, -h / 2, w, h);
 }
 
-/** Umístění celé fotky vůči středu rámečku. */
-export function contentRect(l: PhotoLayer): { x: number; y: number; w: number; h: number } {
-  const s = Math.max(l.w / l.iw, l.h / l.ih) * l.cz;
-  const w = l.iw * s, h = l.ih * s;
-  return { x: l.cx * l.w - w / 2, y: l.cy * l.h - h / 2, w, h };
+/** Celá fotka vůči středu rámečku: posun, otočení a zrcadlení výřezu. */
+export function drawContent(ctx: Ctx, l: PhotoLayer, pic: CanvasImageSource): void {
+  const k = coverScale(l) * l.cz, w = l.iw * k, h = l.ih * k;
+  ctx.save();
+  ctx.translate(l.cx * l.w, l.cy * l.h);
+  if (l.ct) ctx.rotate(l.ct);
+  if (l.fx || l.fy) ctx.scale(l.fx ? -1 : 1, l.fy ? -1 : 1);
+  ctx.drawImage(pic, -w / 2, -h / 2, w, h);
+  ctx.restore();
 }
 
-function drawPhoto(ctx: Ctx, l: PhotoLayer, pic: Pic, slots: boolean): void {
+const scaleOf = (ctx: Ctx): number => { const m = ctx.getTransform(); return Math.hypot(m.a, m.b); };
+
+/** `flat` = už hotová a upravená plocha celého snímku, z níž se jen vyřízne tvar (export). */
+function drawPhoto(ctx: Ctx, l: PhotoLayer, pic: Pic, slots: boolean, flat?: CanvasImageSource): void {
   const empty = l.asset === null;
   if (empty && !slots) return;
-  const { w, h } = l;
-  if (l.mat) {
-    const m = l.mat * w;
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillRect(-w / 2 - m, -h / 2 - m, w + 2 * m, h + 2 * m);
+  const { w, h } = l, k = scaleOf(ctx);
+  if (l.op !== undefined) ctx.globalAlpha *= l.op;
+  if (l.sh && !empty) {
+    ctx.save();
+    ctx.shadowColor = `rgba(0,0,0,${0.25 + 0.4 * l.sh})`;
+    ctx.shadowBlur = SHADOW * (0.4 + 0.6 * l.sh) * k; // stín se nezvětšuje s transformací
+    ctx.shadowOffsetY = SHADOW * 0.28 * l.sh * k;
+    ctx.fillStyle = l.bw ? l.bc ?? '#FFFFFF' : '#888888';
+    maskPath(ctx, l, -1);
+    ctx.fill();
+    ctx.restore();
   }
-  if (empty || !pic) {
-    maskPath(ctx, l);
+  // v náhledu by mezi těsnými poli mřížky prosvítalo pozadí; v exportu jsou hrany na celých pixelech
+  const bleed = l.grid && !l.r && k !== 1 ? 0.6 / k : 0;
+  if (empty || (!pic && !flat)) {
+    maskPath(ctx, l, bleed);
     ctx.fillStyle = l.tint ?? '#9FB4B5';
     ctx.fill();
     if (empty) drawSlotPicture(ctx, l);
   } else {
-    const c = contentRect(l);
-    const exact = l.mask === 'rect' && l.cz === 1 && Math.abs(c.w - w) < 0.5 && Math.abs(c.h - h) < 0.5;
-    if (!exact) { ctx.save(); maskPath(ctx, l); ctx.clip(); }
-    ctx.drawImage(pic, c.x, c.y, c.w, c.h);
-    if (!exact) ctx.restore();
+    const exact = !flat && l.mask === 'rect' && !l.r && !l.ct && l.cz === 1 && !bleed
+      && Math.abs(w / h - l.iw / l.ih) * h < 0.5;
+    ctx.save();
+    if (!exact) { maskPath(ctx, l, bleed); ctx.clip(); }
+    if (flat) { ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(flat, 0, 0); ctx.restore(); } else drawContent(ctx, l, pic!);
+    if (l.adj?.vig) {
+      const R = Math.hypot(w, h) / 2, g = ctx.createRadialGradient(0, 0, R * 0.42, 0, 0, R);
+      g.addColorStop(0, 'rgba(0,0,0,0)');
+      g.addColorStop(1, `rgba(0,0,0,${0.75 * l.adj.vig})`);
+      ctx.fillStyle = g;
+      ctx.fillRect(-w / 2 - 1, -h / 2 - 1, w + 2, h + 2);
+    }
+    ctx.restore();
   }
-  if (l.peg) {
-    const pw = w * 0.055, ph = w * 0.19, top = -h / 2 - (l.mat ?? 0) * w;
-    ctx.fillStyle = l.peg;
-    ctx.beginPath();
-    ctx.roundRect(-pw / 2, top - ph * 0.62, pw, ph, pw * 0.3);
-    ctx.fill();
+  if (l.bw && !empty) {
+    maskPath(ctx, l, -l.bw / 2);
+    ctx.strokeStyle = l.bc ?? '#FFFFFF';
+    ctx.lineWidth = l.bw;
+    ctx.stroke();
   }
 }
 
@@ -147,11 +176,11 @@ function drawShape(ctx: Ctx, l: ShapeLayer): void {
   }
 }
 
-export function drawLayer(ctx: Ctx, l: Layer, pic: Pic, slots = true): void {
+export function drawLayer(ctx: Ctx, l: Layer, pic: Pic, slots = true, flat?: CanvasImageSource): void {
   ctx.save();
   ctx.translate(l.x, l.y);
   if (l.rot) ctx.rotate(l.rot);
-  if (l.type === 'photo') drawPhoto(ctx, l, pic, slots);
+  if (l.type === 'photo') drawPhoto(ctx, l, pic, slots, flat);
   else if (l.type === 'text') drawText(ctx, l);
   else drawShape(ctx, l);
   ctx.restore();
@@ -175,7 +204,7 @@ export function drawSlice(
   for (const l of doc.layers) {
     const b = layerBounds(l);
     if (b.l >= view.r || b.r <= view.l || b.t >= view.b || b.b <= view.t) continue;
-    drawLayer(ctx, l, l.type === 'photo' && l.asset ? getPic(l.asset) : null, slots);
+    drawLayer(ctx, l, l.type === 'photo' && l.asset ? getPic(l) : null, slots);
   }
   ctx.restore();
 }

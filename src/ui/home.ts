@@ -1,10 +1,11 @@
 import { accordionCanvas, strip } from '../accordion';
 import { decode } from '../assets';
 import { loadFonts } from '../fonts';
-import { emptyDoc, frameH, framesLabel, FRAME_W, MAX_FRAMES, MIN_FRAMES, uid, type Doc, type Project, type Ratio } from '../model';
+import { layoutFrame, setGrid } from '../grid';
+import { emptyDoc, frameH, framesLabel, FRAME_W, uid, type Doc, type Project, type Ratio } from '../model';
 import { collectGarbage, deleteProject, listProjects, persist, putProject, type ProjectRec } from '../store';
-import { TEMPLATES } from '../templates';
-import { confirmSheet, h, icon, iconButton, segmented, sheet, stepper, toast } from './dom';
+import { confirmSheet, h, icon, iconButton, sheet, toast } from './dom';
+import { formatPicker } from './format-picker';
 import { isIOS, isStandalone } from './platform';
 
 const heightRatio = (r: Ratio): number => frameH(r) / FRAME_W;
@@ -60,14 +61,26 @@ function installHint(): HTMLElement {
       'V\u00a0Safari otevři Sdílet (v\u00a0novém iOS pod třemi tečkami) a\u00a0zvol Přidat na plochu. Appka na ploše má vlastní úložiště, takže projekty založené tady se do ní nepřenesou.'));
 }
 
+/** Ukázka na prázdné úvodní obrazovce: čtyři snímky s různým rozvržením. */
+function demo(): Doc {
+  const tints = ['#E5412B', '#0F3B45', '#F0B429', '#3F7C85', '#F08E7E', '#24596A', '#A9D3C8'];
+  let doc: Doc = { ...emptyDoc('3:4', 4), bg: '#FAFBFA' }, i = 0;
+  for (const [f, src] of ['r(1,1,c(1,1))', 'r(3,2*c(1,1))', 'c(1,r(1,1,1))', 'r(c(1,1),1,c(1,1))'].entries()) {
+    doc = layoutFrame(doc, f, [], src);
+    const g = doc.grids[f];
+    doc = setGrid(doc, { ...g, gap: 26, margin: 0 });
+    doc = { ...doc, layers: doc.layers.map((l) => (l.type === 'photo' && l.grid === g.id ? { ...l, tint: tints[i++ % 7] } : l)) };
+  }
+  return doc;
+}
+
 function emptyState(): HTMLElement {
-  const doc = TEMPLATES[1].build(4, '4:5');
-  const s = strip(doc, 260, () => null);
-  const c = accordionCanvas(s, s.width, s.height, 4, heightRatio('4:5'), 360, 130);
+  const s = strip(demo(), 280, () => null);
+  const c = accordionCanvas(s, s.width, s.height, 4, heightRatio('3:4'), 360, 136);
   c.setAttribute('aria-hidden', 'true');
   return h('div', { class: 'empty' }, c,
-    h('h2', null, 'Jeden dlouhý pás, víc snímků'),
-    h('p', null, 'Poskládej fotky přes hrany a\u00a0ulož je jako navazující carousel na Instagram. Fotky zůstávají v\u00a0telefonu.'));
+    h('h2', null, 'Víc fotek na snímek, víc snímků v\u00a0řadě'),
+    h('p', null, 'Vyber fotky, appka je rozloží a\u00a0ty si je upravíš. Hotové snímky uložíš jako carousel na Instagram. Fotky zůstávají v\u00a0telefonu.'));
 }
 
 async function card(p: ProjectRec, open: (id: string) => void, refresh: () => Promise<void>): Promise<HTMLElement> {
@@ -120,48 +133,18 @@ function projectMenu(p: ProjectRec, refresh: () => Promise<void>): void {
 }
 
 function newProject(count: number, open: (id: string) => void): void {
-  let ratio: Ratio = '4:5';
-  let frames = 5;
-  const grid = h('div', { class: 'tpl-grid' });
-  const options: { name: string; hint: string; build: (n: number, r: Ratio) => Doc }[] = [
-    { name: 'Prázdné plátno', hint: 'Začni od nuly', build: (n, r) => emptyDoc(r, n) },
-    ...TEMPLATES,
-  ];
-
-  const create = async (doc: Doc) => {
-    const p: Project = { id: uid(), name: `Leporelo ${count + 1}`, created: Date.now(), updated: Date.now(), doc };
-    try { await putProject(p); } catch { toast('Projekt se nepodařilo uložit. Zkontroluj volné místo v telefonu.'); return; }
+  let busy = false;
+  const create = async (ratio: Ratio) => {
+    if (busy) return;
+    busy = true;
+    const p: Project = { id: uid(), name: `Leporelo ${count + 1}`, created: Date.now(), updated: Date.now(), doc: emptyDoc(ratio, 1) };
+    try { await putProject(p); } catch { busy = false; toast('Projekt se nepodařilo uložit. Zkontroluj volné místo v telefonu.'); return; }
     void persist();
     s.close();
     open(p.id);
   };
-
-  let raf = 0;
-  const draw = () => {
-    raf = 0;
-    grid.replaceChildren(...options.map((o) => {
-      const n = frames;
-      const doc = o.build(n, ratio);
-      const st = strip(doc, 200, () => null);
-      const c = accordionCanvas(st, st.width, st.height, n, heightRatio(ratio), 340, 104, 78);
-      c.setAttribute('aria-hidden', 'true');
-      st.width = 0;
-      return h('button', { type: 'button', class: 'tpl', onclick: () => void create(o.build(frames, ratio)) },
-        c, h('span', { class: 'tpl-name' }, o.name),
-        h('span', { class: 'tpl-hint' }, o.hint));
-    }));
-  };
-  const later = () => { raf ||= requestAnimationFrame(draw); };
-
-  const format = segmented<Ratio>('Formát snímku', [
-    { v: '4:5', t: '4:5 na výšku' }, { v: '1:1', t: '1:1 čtverec' },
-  ], ratio, (r) => { ratio = r; later(); });
-  const steps = stepper('Počet snímků', frames, MIN_FRAMES, MAX_FRAMES, framesLabel, (n) => { frames = n; later(); });
-
-  const s = sheet('Nové leporelo', [
-    h('div', { class: 'opts' }, format.el, steps.el),
-    h('h3', null, 'Vyber začátek'),
-    grid,
-  ], { full: true });
-  draw();
+  const s = sheet('Vyber formát', [
+    formatPicker(null, (r) => void create(r)),
+    h('p', { class: 'note' }, 'Formát jde kdykoli změnit. Snímky přidáš v\u00a0editoru.'),
+  ]);
 }

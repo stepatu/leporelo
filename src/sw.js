@@ -1,6 +1,7 @@
 /* Service worker: celá appka se uloží při první návštěvě a pak běží bez sítě. */
 const CACHE = 'leporelo-' + '__VERSION__';
 const FILES = ['__FILES__'];
+const KNOWN = new Set(FILES.map((f) => new URL(f, self.registration.scope).pathname));
 
 self.addEventListener('install', (e) => {
   e.waitUntil(
@@ -27,7 +28,10 @@ self.addEventListener('message', (e) => { if (e.data === 'aktualizovat') self.sk
 
 self.addEventListener('fetch', (e) => {
   const { request } = e;
-  if (request.method !== 'GET' || new URL(request.url).origin !== location.origin) return;
+  const url = new URL(request.url);
+  // jen vlastní soubory appky; blob: adresy fotek mají stejný původ, ale sem nepatří
+  if (request.method !== 'GET' || !url.protocol.startsWith('http') || url.origin !== location.origin) return;
+  if (request.mode !== 'navigate' && !KNOWN.has(url.pathname)) return;
   e.respondWith((async () => {
     const c = await caches.open(CACHE);
     const hit = await c.match(request.mode === 'navigate' ? 'index.html' : request, { ignoreSearch: true, ignoreVary: true });

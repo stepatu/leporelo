@@ -1,21 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import {
-  clampCrop, duplicateLayer, emptyDoc, frameH, framesLabel, freePhoto, moveLayer, patchLayer, putPhoto, removeLayer,
-  scaleLayer, setFrames, setRatio, slug, type Doc, type PhotoLayer, type TextLayer,
+  clampCrop, coverScale, emptyDoc, FORMATS, frameH, framesLabel, moveLayer, newPhoto, patchLayer, resizeBox, scaleLayer, slug,
+  type Doc, type PhotoLayer, type TextLayer,
 } from '../../src/model';
+import { duplicateLayer, removeLayer, setRatio } from '../../src/ops';
 import { History } from '../../src/history';
-import { fitArea, FULL_AREA } from '../../src/assets';
+import { fitArea, FULL_AREA, sniff } from '../../src/assets';
 
-const doc = (): Doc => {
-  const d = emptyDoc('4:5', 5);
-  return { ...d, layers: [freePhoto(d, 'a', 4000, 3000, 0), freePhoto(d, 'b', 3000, 4000, 1), freePhoto(d, 'c', 1000, 1000, 2)] };
-};
+const free = (id: string, w: number, h: number, f: number): PhotoLayer => ({ ...newPhoto(id, w, h), x: (f + 0.5) * 1080, y: 700, w: 900, h: (900 * h) / w });
+const doc = (): Doc => ({ ...emptyDoc('4:5', 5), layers: [free('a', 4000, 3000, 0), free('b', 3000, 4000, 1), free('c', 1000, 1000, 2)] });
 const ids = (d: Doc) => d.layers.map((l) => (l as PhotoLayer).asset);
 
 describe('dokument', () => {
-  it('počet snímků drží mezi 2 a 20', () => {
-    expect(setFrames(doc(), 1).frames).toBe(2);
-    expect(setFrames(doc(), 99).frames).toBe(20);
+  it('formáty jsou na výšku a hlavní je 3:4', () => {
+    expect(FORMATS.map((f) => [f.up, frameH(f.up)])).toEqual([['3:4', 1440], ['9:16', 1920], ['4:5', 1350], ['1:1', 1080]]);
+    expect(FORMATS.every((f) => frameH(f.wide) <= 1080)).toBe(true);
   });
   it('změna formátu nechá obsah svisle uprostřed a jde vrátit', () => {
     const d = doc(), sq = setRatio(d, '1:1');
@@ -45,24 +44,36 @@ describe('dokument', () => {
 });
 
 describe('fotky', () => {
-  it('běžná fotka se vejde do snímku, panorama přejde přes několik', () => {
-    const d = emptyDoc('4:5', 5);
-    const a = freePhoto(d, 'a', 4032, 3024, 0);
-    expect(a.w).toBeLessThanOrEqual(1080);
-    expect(a.w / a.h).toBeCloseTo(4 / 3);
-    const p = freePhoto(d, 'p', 12000, 3000, 1);
-    expect(p.h).toBe(1350);
-    expect(p.x - p.w / 2).toBeCloseTo(1080);
-    expect(p.w).toBeGreaterThan(4 * 1080);
+  /** Rohy rámečku musí ležet uvnitř (i natočené) fotky. */
+  const covered = (l: PhotoLayer): boolean => {
+    const k = coverScale(l) * l.cz, a = l.ct ?? 0;
+    return [[-1, -1], [1, -1], [1, 1], [-1, 1]].every(([x, y]) => {
+      const dx = (x * l.w) / 2 - l.cx * l.w, dy = (y * l.h) / 2 - l.cy * l.h;
+      const u = dx * Math.cos(a) + dy * Math.sin(a), v = -dx * Math.sin(a) + dy * Math.cos(a);
+      return Math.abs(u) <= (l.iw * k) / 2 + 1e-6 && Math.abs(v) <= (l.ih * k) / 2 + 1e-6;
+    });
+  };
+  it('výřez nikdy neodkryje prázdno, ani natočený a posunutý na doraz', () => {
+    for (const ct of [0, 0.2, -0.6, Math.PI / 2, Math.PI]) for (const [w, h] of [[400, 800], [900, 300]]) for (const cz of [0.2, 1, 2.5]) {
+      const l = clampCrop({ ...free('b', 4000, 3000, 0), w, h, ct, cz, cx: 9, cy: -9 });
+      expect(l.cz).toBeGreaterThanOrEqual(1);
+      expect(covered(l)).toBe(true);
+    }
   });
-  it('výřez nikdy neodkryje prázdno', () => {
-    const d = emptyDoc('4:5', 5);
-    const l = putPhoto({ ...freePhoto(d, 'a', 100, 100, 0), w: 400, h: 800 }, 'b', 4000, 3000);
-    const c = clampCrop({ ...l, cx: 99, cy: 99, cz: 0.2 });
-    expect(c.cz).toBe(1);
-    const s = Math.max(c.w / c.iw, c.h / c.ih) * c.cz;
-    expect(c.cx * c.w - (c.iw * s) / 2).toBeLessThanOrEqual(-c.w / 2 + 1e-6);
-    expect(c.cy).toBeCloseTo(0);
+  it('změna rámečku za stranu nechá obsah na místě', () => {
+    const l = clampCrop({ ...free('b', 4000, 3000, 0), w: 800, h: 600, cz: 2 });
+    const n = resizeBox(l, l.x - 50, l.y, 700, 600);
+    expect(n.x + n.cx * n.w).toBeCloseTo(l.x + l.cx * l.w);
+    expect(coverScale(n) * n.cz).toBeCloseTo(coverScale(l) * l.cz);
+    expect(covered(n)).toBe(true);
+  });
+  it('typ souboru se pozná podle obsahu', () => {
+    const b = (s: string) => Uint8Array.from([...s].map((c) => c.charCodeAt(0)));
+    expect(sniff(Uint8Array.from([0xff, 0xd8, 0xff, 0xe0]))).toBe('image/jpeg');
+    expect(sniff(b('\x89PNG\r\n'))).toBe('image/png');
+    expect(sniff(b('\0\0\0\x18ftypheic'))).toBe('image/heic');
+    expect(sniff(b('RIFF1234WEBP'))).toBe('image/webp');
+    expect(sniff(b('nic'))).toBe('');
   });
   it('uložená fotka se vejde pod limit plátna v iOS i s poměrem stran', () => {
     for (const [w, h] of [[8064, 6048], [16000, 3900], [4032, 3024], [300, 200]]) {
@@ -81,7 +92,7 @@ describe('zvětšování', () => {
     expect(scaleLayer(t, 0.0001).size).toBe(10);
   });
   it('fotka nejde zmenšit do ztracena', () => {
-    const l = freePhoto(emptyDoc('1:1', 3), 'a', 2000, 1000, 0);
+    const l = free('a', 2000, 1000, 0);
     const s = scaleLayer(l, 0.00001);
     expect(Math.min(s.w, s.h)).toBeCloseTo(30);
     expect(s.w / s.h).toBeCloseTo(2);

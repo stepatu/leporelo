@@ -1,0 +1,158 @@
+import { describe, expect, it } from 'vitest';
+import { applyAdjust, cleanAdjust, curves, PRESETS } from '../../src/adjust';
+import {
+  autoTree, catalog, dropLeaf, framePhotos, gridAt, layoutFrame, leaves, MAX_CELLS, measure, moveDivider, parse, release, sameLayout, setGrid, shape, swapCells,
+} from '../../src/grid';
+import { emptyDoc, newPhoto, type Doc, type PhotoLayer } from '../../src/model';
+import { deleteFrame, duplicateFrame, groups, insertFrame, moveFrame, removeLayer, setRatio, spread } from '../../src/ops';
+
+const L = (id: string) => newPhoto(id, 3000, 2000), P = (id: string) => newPhoto(id, 2000, 3000);
+const names = (d: Doc, f: number) => framePhotos(d, f).map((p) => p.asset).join('');
+const boxes = (d: Doc) => d.layers.filter((l): l is PhotoLayer => l.type === 'photo' && !!l.grid);
+/** Pole mřížky bez mezer musí beze zbytku pokrýt snímek. */
+const area = (d: Doc, f: number) => boxes(d).filter((l) => Math.floor(l.x / 1080) === f).reduce((s, l) => s + l.w * l.h, 0);
+
+describe('nabídka rozvržení', () => {
+  it('každé má správný počet polí, pokryje snímek a neopakuje se', () => {
+    for (const aspect of [0.75, 1.33]) for (let n = 1; n <= MAX_CELLS; n++) {
+      const list = catalog(n, aspect);
+      expect(new Set(list).size).toBe(list.length);
+      for (const src of list) {
+        const t = parse(src), { rects } = measure({ tree: t, gap: 0, margin: 0 }, 1080, 1440);
+        expect(leaves(t), src).toHaveLength(n);
+        let sum = 0;
+        for (const b of rects.values()) {
+          sum += (b.r - b.l) * (b.b - b.t);
+          expect([b.l, b.r, b.t, b.b].every(Number.isInteger)).toBe(true);
+          expect(Math.min(b.r - b.l, b.b - b.t), src).toBeGreaterThan(150);
+        }
+        expect(sum, src).toBe(1080 * 1440);
+      }
+    }
+  });
+  it('mezery a okraj', () => {
+    const { rects, dividers } = measure({ tree: parse('r(1,c(1,1))'), gap: 20, margin: 40 }, 1080, 1440);
+    const [a, b, c] = [...rects.values()];
+    expect([a.l, a.t, a.r]).toEqual([40, 40, 1040]);
+    expect(b.t - a.b).toBe(20);
+    expect(c.l - b.r).toBe(20);
+    expect(dividers.map((d) => d.d)).toEqual(['r', 'c']);
+  });
+});
+
+describe('automatické rozvržení', () => {
+  const o = { W: 1080, H: 1920, gap: 0, margin: 0 };
+  it('dvě naležato a dvě nastojato: naležato přes celou šířku, nastojato vedle sebe', () => {
+    const { tree } = autoTree([1.5, 1.5, 0.75, 0.75], o);
+    const { rects } = measure({ tree, gap: 0, margin: 0 }, 1080, 1920);
+    const w = (i: number) => { const b = rects.get(String(i))!; return b.r - b.l; };
+    expect([w(0), w(1)]).toEqual([1080, 1080]);
+    expect(w(2) + w(3)).toBe(1080);
+  });
+  it('použije každou fotku právě jednou, i pro devět', () => {
+    for (let n = 1; n <= 9; n++) for (let pick = 0; pick < 6; pick++) {
+      const r = Array.from({ length: n }, (_, i) => (i % 3 ? 1.5 : 0.67));
+      expect(leaves(autoTree(r, { ...o, pick }).tree).sort()).toEqual(r.map((_, i) => String(i)));
+    }
+  });
+  it('sousední snímky nedostanou stejné rozvržení', () => {
+    const d = spread({ ...emptyDoc('3:4', 1) }, Array.from({ length: 12 }, (_, i) => L(String.fromCharCode(97 + i))), 4, 0);
+    expect(d.frames).toBe(3);
+    expect(shape(gridAt(d, 0)!.tree)).not.toBe(shape(gridAt(d, 1)!.tree));
+    expect([0, 1, 2].map((f) => framePhotos(d, f).length)).toEqual([4, 4, 4]);
+    for (const f of [0, 1, 2]) expect(area(d, f)).toBe(1080 * 1440);
+  });
+  it('rozdělení do skupin je rovnoměrné', () => {
+    expect(groups(10, 4)).toEqual([4, 3, 3]);
+    expect(groups(3, 9)).toEqual([3]);
+  });
+});
+
+describe('práce s mřížkou', () => {
+  const base = () => layoutFrame(emptyDoc('3:4', 2), 0, [L('a'), L('b'), P('c'), P('d')], 'r(1,1,c(1,1))');
+  it('naležato přijde do širokých polí, ostatní drží pořadí', () => { expect(names(base(), 0)).toBe('abcd'); });
+  it('víc polí než fotek nechá prázdná, míň polí přebytek vyřadí', () => {
+    const d = layoutFrame(base(), 0, framePhotos(base(), 0), 'r(1,c(1,1),c(1,1),c(1,1))');
+    expect(boxes(d).filter((l) => !l.asset)).toHaveLength(3);
+    const e = layoutFrame(base(), 0, framePhotos(base(), 0), 'r(1,1)');
+    expect(boxes(e)).toHaveLength(2);
+    expect(e.grids).toHaveLength(1);
+  });
+  it('po smazání fotky si místo rozdělí sousedé', () => {
+    const d = base(), e = removeLayer(d, framePhotos(d, 0)[2].id);
+    expect(names(e, 0)).toBe('abd');
+    expect(area(e, 0)).toBe(1080 * 1440);
+    expect(dropLeaf(parse('r(1,c(1,1))'), '2')).toEqual({ d: 'r', w: [1, 1], k: [{ l: '0' }, { l: '1' }] });
+  });
+  it('tah za čáru mění jen sousedy a přichytí se na půlku', () => {
+    const d = base(), g = gridAt(d, 0)!, div = measure(g, 1080, 1440).dividers.find((x) => x.d === 'c')!;
+    const e = setGrid(d, moveDivider(g, div, 120, 1080, 1440).grid), [a, , c, x] = framePhotos(e, 0);
+    expect([a.w, c.w, x.w]).toEqual([1080, 660, 420]);
+    expect(moveDivider(g, div, 3, 1080, 1440, 8).even).toBe(true);
+    const far = setGrid(d, moveDivider(g, div, 9999, 1080, 1440).grid);
+    expect(framePhotos(far, 0)[3].w).toBeGreaterThanOrEqual(110);
+  });
+  it('prohození, uvolnění a návrat', () => {
+    const d = base(), [a, , c] = framePhotos(d, 0), s = swapCells(d, a.id, c.id);
+    expect(names(s, 0)).toBe('cbad');
+    const r = release(d, a.id), l = r.layers.find((x) => x.id === a.id) as PhotoLayer;
+    expect(l.grid).toBeUndefined();
+    expect(leaves(gridAt(r, 0)!.tree)).toHaveLength(3);
+    expect(area(r, 0)).toBeGreaterThan(1080 * 1440 - 5);
+  });
+  it('pozná vybrané rozvržení i po přepočtu', () => {
+    expect(sameLayout(gridAt(base(), 0)!.tree, parse('r(1,1,c(1,1))'))).toBe(true);
+    expect(sameLayout(parse('r(1,1)'), parse('r(2,1)'))).toBe(false);
+  });
+  it('změna formátu mřížku přepočítá', () => { expect(area(setRatio(base(), '9:16'), 0)).toBe(1080 * 1920); });
+});
+
+describe('přehazování snímků', () => {
+  const three = () => ['a', 'b', 'c'].reduce((d, id, f) => layoutFrame(d, f, [L(id), P(id.toUpperCase())]), emptyDoc('3:4', 3));
+  const order = (d: Doc) => Array.from({ length: d.frames }, (_, f) => names(d, f).slice(0, 1).toLowerCase() || '-').join('');
+  it('přidat, přesunout, duplikovat, smazat', () => {
+    const d = three();
+    expect(order(d)).toBe('abc');
+    expect(order(insertFrame(d, 1))).toBe('a-bc');
+    expect(order(insertFrame(d, 3))).toBe('abc-');
+    expect(order(moveFrame(d, 0, 2))).toBe('bca');
+    expect(order(moveFrame(d, 2, 0))).toBe('cab');
+    expect(order(duplicateFrame(d, 1))).toBe('abbc');
+    expect(order(deleteFrame(d, 0))).toBe('bc');
+    for (const e of [moveFrame(d, 0, 2), duplicateFrame(d, 1), deleteFrame(d, 0)]) for (let f = 0; f < e.frames; f++) expect(area(e, f)).toBe(1080 * 1440);
+  });
+  it('kopie snímku je na originálu nezávislá', () => {
+    const d = duplicateFrame(three(), 0), id = framePhotos(d, 1)[0].id, e = removeLayer(d, id);
+    expect(framePhotos(e, 0)).toHaveLength(2);
+    expect(framePhotos(e, 1)).toHaveLength(1);
+    expect(new Set(d.layers.map((l) => l.id)).size).toBe(d.layers.length);
+  });
+  it('volné vrstvy se stěhují se snímkem, panorama přežije smazání', () => {
+    const wide: PhotoLayer = { ...L('w'), x: 1620, y: 720, w: 3240, h: 1440 }, text = { ...L('t'), x: 540, y: 100, w: 300, h: 200 };
+    const d = { ...three(), layers: [...three().layers, wide, text] };
+    expect(moveFrame({ ...d, grids: [] }, 0, 2).layers.find((l) => l.id === text.id)!.x).toBe(540 + 2160);
+    expect(deleteFrame(d, 1).layers.some((l) => l.id === wide.id)).toBe(true);
+  });
+});
+
+describe('úpravy fotek', () => {
+  const px = (r: number, g: number, b: number, a: object) => { const s = Uint8ClampedArray.from([r, g, b, 255]), o = new Uint8ClampedArray(4); applyAdjust(s, o, a); return [...o]; };
+  it('nula nic nemění a prázdné úpravy se neukládají', () => {
+    expect(px(12, 130, 240, {})).toEqual([12, 130, 240, 255]);
+    expect(cleanAdjust({ bri: 0, sat: 0.001 })).toBeUndefined();
+  });
+  it('každý směr dělá, co má', () => {
+    expect(px(100, 100, 100, { bri: 0.5 })[0]).toBeGreaterThan(110);
+    expect(px(60, 60, 60, { con: 0.5 })[0]).toBeLessThan(60);
+    expect(px(200, 200, 200, { con: 0.5 })[0]).toBeGreaterThan(200);
+    const bw = px(200, 80, 40, { sat: -1 });
+    expect(bw[0]).toBe(bw[1]);
+    const warm = px(128, 128, 128, { tmp: 0.5 });
+    expect(warm[0]).toBeGreaterThan(warm[2]);
+    expect(px(40, 40, 40, { lo: 0.6 })[0]).toBeGreaterThan(48);
+    expect(px(220, 220, 220, { hi: -0.6 })[0]).toBeLessThan(215);
+  });
+  it('křivky všech filtrů rostou, takže nevznikají zlomy', () => {
+    for (const p of PRESETS) for (const c of curves(p.adj)) for (let i = 1; i < 256; i++) expect(c[i], p.name).toBeGreaterThanOrEqual(c[i - 1]);
+  });
+});

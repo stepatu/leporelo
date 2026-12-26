@@ -1,4 +1,4 @@
-/** Průchod sestavenou appkou jako na iPhonu: prsty, galerie, úpravy, export, offline. */
+/** Průchod sestavenou appkou jako na iPhonu: prsty, galerie, rozvržení, stránky, úpravy, export, offline. */
 import { touches } from './touch.mjs';
 
 const VIEW = { width: 393, height: 760 };
@@ -21,7 +21,7 @@ const picture = (page, w, h, hue) => page.evaluate(async ([w, h, hue]) => {
   return c.toDataURL('image/jpeg', 0.9).split(',')[1];
 }, [w, h, hue]);
 
-export async function ui(browser, base, device, check, { goOffline }) {
+async function open(browser, base, device) {
   const ctx = await browser.newContext({ ...device, defaultBrowserType: undefined, viewport: VIEW, acceptDownloads: true });
   const page = await ctx.newPage();
   page.setDefaultTimeout(6000);
@@ -41,8 +41,8 @@ export async function ui(browser, base, device, check, { goOffline }) {
   await page.goto(base);
   const T = await touches(page);
   const tool = (t) => page.locator('.tool', { hasText: t }).click();
-  // stejná cesta jako na telefonu: odchod z appky hned uloží rozdělanou práci
   const doc = async () => {
+    // stejná cesta jako na telefonu: odchod z appky hned uloží rozdělanou práci
     await page.evaluate(() => {
       Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
       document.dispatchEvent(new Event('visibilitychange'));
@@ -51,107 +51,205 @@ export async function ui(browser, base, device, check, { goOffline }) {
     await page.waitForTimeout(120);
     return (await saved(page))[0].doc;
   };
-  // stejný výpočet pohledu jako v appce: první snímek uprostřed plochy
-  const box = async () => page.locator('.stage').boundingBox();
-  let b, z;
-  const at = (x, y, H = 1350, frame = 0) => ({ x: b.x + b.width / 2 + (x - (frame + 0.5) * 1080) * z, y: b.y + b.height / 2 + (y - H / 2) * z });
-
-  // --- nový projekt a fotky ---
-  await page.click('text=Nové leporelo');
-  await page.click('.tpl:has-text("Prázdné plátno")');
-  await page.waitForSelector('.stage');
-  b = await box();
-  z = Math.min((b.height - 64) / 1350, (b.width * 0.9) / 1080);
-  const files = [];
-  for (const [i, s] of [[2400, 1800], [1500, 2000], [6000, 1500]].entries()) {
-    files.push({ name: `f${i}.jpg`, mimeType: 'image/jpeg', buffer: Buffer.from(await picture(page, ...s, i * 100), 'base64') });
+  const files = {};
+  for (const [name, w, h, hue] of [['L1', 1800, 1200, 0], ['L2', 1800, 1200, 60], ['P1', 1200, 1800, 120], ['P2', 1200, 1800, 200], ['S1', 1400, 1400, 260], ['PAN', 5400, 1500, 300]]) {
+    files[name] = { name: `${name}.jpg`, mimeType: 'image/jpeg', buffer: Buffer.from(await picture(page, w, h, hue), 'base64') };
   }
-  const pick = async (open, list) => { const [fc] = await Promise.all([page.waitForEvent('filechooser'), open()]); await fc.setFiles(list); await page.waitForSelector('.toast'); await page.waitForFunction(() => !document.querySelector('.toast'), null, { timeout: 15000 }); };
-  await pick(() => tool('Fotky'), files);
-  await page.waitForTimeout(1500);
-  let d = (await saved(page))[0].doc;
-  check('změny se uloží samy', d.layers.length === 3);
-  check('více fotek najednou, každá na dalším snímku', d.layers.length === 3 && d.layers.map((l) => Math.floor((l.x - l.w / 2 + 1) / 1080)).join() === '0,1,2');
+  const pick = async (act, names) => {
+    const [fc] = await Promise.all([page.waitForEvent('filechooser'), typeof act === 'string' ? tool(act) : act()]);
+    await fc.setFiles(names.map((n) => files[n]));
+    await page.waitForFunction(() => ![...document.querySelectorAll('.toast')].some((t) => t.textContent.startsWith('Načítám')), null, { timeout: 15000 });
+    await page.waitForTimeout(250);
+  };
+  /** Pohled v základním přiblížení, stejný výpočet jako v appce. */
+  const view = async (d, frame) => {
+    const b = await page.locator('.stage').boundingBox(), H = { '3:4': 1440, '9:16': 1920, '1:1': 1080 }[d.ratio];
+    const z = Math.min((b.height - 76) / H, (b.width * 0.83) / 1080), cy = b.y + (b.height - 40) / 2;
+    return { z, H, at: (x, y) => ({ x: b.x + b.width / 2 + (x - (frame + 0.5) * 1080) * z, y: cy + (y - H / 2) * z }) };
+  };
+  return { ctx, page, T, tool, doc, files, pick, view, errors, foreign };
+}
+const leaves = (t) => ('l' in t ? [t.l] : t.k.flatMap(leaves));
+const cells = (d, frame) => { const g = d.grids.find((x) => x.frame === frame); return g ? leaves(g.tree).map((id) => d.layers.find((l) => l.id === id)) : []; };
+const start = async (page, format = '3:4') => { await page.click('text=Nové leporelo'); await page.locator('.formats button', { hasText: format }).click(); await page.waitForSelector('.stage'); await page.waitForTimeout(250); };
 
-  // --- posun, zvětšení, otočení ---
-  const [p0] = d.layers;
-  const c0 = at(p0.x, p0.y);
-  await T.gesture([[c0, { x: c0.x - 120, y: c0.y }]]);
-  let after = await doc();
-  check('bez výběru jeden prst jen listuje', after.layers[0].x === p0.x);
-  await page.waitForTimeout(500);
-  await page.locator('.mini').tap({ position: { x: 100, y: 30 } });
-  // zpět na první snímek
-  await T.gesture([[{ x: 60, y: 300 }, { x: 380, y: 300 }]], 6);
-  await T.gesture([[{ x: 60, y: 300 }, { x: 380, y: 300 }]], 6);
-  await page.waitForTimeout(700);
-  await T.tap(c0.x, c0.y);
+/** Rozvržení, stránky a volné fotky. */
+export async function layouts(browser, base, device, check) {
+  const { ctx, page, T, tool, doc, pick, view, errors } = await open(browser, base, device);
+  await page.click('text=Nové leporelo');
+  check('formáty: 3:4 první, vše na výšku', (await page.locator('.formats strong').allTextContents()).join() === '3:4,9:16,4:5,1:1' && await page.locator('.segmented [aria-pressed="true"]').textContent() === 'Na výšku');
+  await page.locator('.formats button').first().click();
+  await page.waitForSelector('.stage');
+  await page.waitForTimeout(250);
+
+  // --- víc fotek na jeden snímek ---
+  const mid = await view({ ratio: '3:4' }, 0).then((v) => v.at(540, 720));
+  await pick(async () => { await T.tap(mid.x, mid.y); }, ['L1', 'L2', 'P1', 'P2']);
+  check('klepnutí na prázdný snímek otevře galerii a po výběru nabídne rozložení', await page.locator('dialog[open]').count() === 1);
+  await page.locator('dialog .btn', { hasText: 'Jiné rozvržení' }).click();
+  await page.locator('dialog .btn-main').click();
+  let d = await doc();
+  check('čtyři fotky na jednom snímku', d.frames === 1 && cells(d, 0).length === 4 && cells(d, 0).every((l) => l.asset));
+  await page.locator('.layout-chip').nth(1).click();
+  await page.waitForTimeout(100);
+  d = await doc();
+  let c = cells(d, 0);
+  check('rozvržení 1 / 1 / 2: naležato přes šířku, nastojato vedle sebe', c[0].w === 1080 && c[1].w === 1080 && c[2].w === 540 && c[0].iw > c[0].ih && c[2].iw < c[2].ih);
+  check('vybrané rozvržení je v nabídce označené', await page.locator('.layout-chip[aria-pressed="true"]').count() === 1);
+  await page.locator('.tab', { hasText: 'Mezery' }).first().click();
+  await page.getByLabel('Mezery', { exact: true }).fill('20');
+  await page.locator('.tab', { hasText: 'Okraj' }).click();
+  await page.getByLabel('Okraj', { exact: true }).fill('30');
+  d = await doc();
+  c = cells(d, 0);
+  check('mezery a okraj', c[0].w === 1020 && c[3].x - c[3].w / 2 - (c[2].x + c[2].w / 2) === 20);
+  await tool('Rozvržení');
   await page.waitForTimeout(300);
-  check('klepnutí vybere fotku', await page.locator('.tool', { hasText: 'Výřez' }).count() === 1);
-  await T.gesture([[c0, { x: c0.x + 62, y: c0.y + 47 }]]);
-  after = (await doc()).layers[0];
-  const tapSlop = 8 / z; // práh, který odlišuje klepnutí od tahu
-  check('vybranou fotku jeden prst posune', Math.abs(after.x - p0.x - 62 / z) < tapSlop + 1 && Math.abs(after.y - p0.y - 47 / z) < tapSlop + 1,
-    `o ${Math.round(after.x - p0.x)}, ${Math.round(after.y - p0.y)} jednotek`);
 
-  const c1 = at(after.x, after.y), R = 40, turn = (30 * Math.PI) / 180, k = 1.5;
-  await T.gesture([
-    [{ x: c1.x - R, y: c1.y }, { x: c1.x - R * k * Math.cos(turn), y: c1.y - R * k * Math.sin(turn) }],
-    [{ x: c1.x + R, y: c1.y }, { x: c1.x + R * k * Math.cos(turn), y: c1.y + R * k * Math.sin(turn) }],
-  ], 16);
-  const big = (await doc()).layers[0];
-  check('dva prsty zvětší a otočí', Math.abs(big.w / after.w - k) < 0.12 && Math.abs(big.rot - turn) < 0.12, `${(big.w / after.w).toFixed(2)}×, ${((big.rot * 180) / Math.PI).toFixed(0)}°`);
-  check('fotka přesahuje přes hranu dvou snímků', big.x + big.w / 2 > 1080 && big.x - big.w / 2 < 1080);
+  // --- tah za dělicí čáru ---
+  let v = await view(d, 0);
+  const tapCell = async (l) => { const p = v.at(l.x, l.y); await T.tap(p.x, p.y); await page.waitForTimeout(300); };
+  await tapCell(c[2]);
+  check('klepnutí vybere fotku v mřížce', await page.locator('.tool', { hasText: 'Uvolnit' }).count() === 1);
+  const line = v.at(c[2].x + c[2].w / 2 + 10, c[2].y);
+  await T.gesture([[line, { x: line.x + 50, y: line.y }]]);
+  let e = cells(await doc(), 0);
+  check('tah za čáru mezi fotkami mění jejich šířku', Math.abs(e[2].w - c[2].w - 50 / v.z) < 9 / v.z && e[2].w + e[3].w === c[2].w + c[3].w, `${c[2].w} → ${e[2].w}`);
 
-  // tažení ke kraji obrazovky popotáhne pás
-  const c2 = at(big.x, big.y);
-  await T.gesture([[c2, { x: 386, y: c2.y }]], 10, 700);
-  const far = (await doc()).layers[0];
-  check('u kraje obrazovky se pás sám posouvá', far.x - big.x > (386 - c2.x) / z + 150, `o ${Math.round(far.x - big.x)} jednotek`);
+  // --- výřez jen prstem uvnitř pole ---
+  const p2 = v.at(e[2].x, e[2].y);
+  await T.gesture([[{ x: p2.x - 20, y: p2.y }, { x: p2.x - 45, y: p2.y }], [{ x: p2.x + 20, y: p2.y }, { x: p2.x + 45, y: p2.y }]]);
+  await T.gesture([[p2, { x: p2.x + 25, y: p2.y }]]);
+  const z = cells(await doc(), 0);
+  check('prsty hýbou výřezem, pole zůstává', z[2].cz > 1.6 && z[2].cx > 0.02 && z[2].w === e[2].w, `${z[2].cz.toFixed(2)}×`);
+  await tool('Hotovo');
 
-  // --- zpět / znovu ---
-  const undo = page.getByLabel('Zpět o krok'), redo = page.getByLabel('Znovu');
-  await undo.click();
-  check('zpět vrátí poslední gesto', Math.abs((await doc()).layers[0].x - big.x) < 1e-6);
-  await redo.click();
-  check('znovu ho zopakuje', Math.abs((await doc()).layers[0].x - far.x) < 1e-6);
-  for (let i = 0; i < 8 && !(await undo.isDisabled()); i++) await undo.click();
-  check('zpět až na prázdné plátno', (await doc()).layers.length === 0 && await undo.isDisabled());
-  while (!(await redo.isDisabled())) await redo.click();
-  d = await doc();
-  check('znovu až na konec', d.layers.length === 3 && Math.abs(d.layers[0].x - far.x) < 1e-6);
+  // --- prohození podržením ---
+  const a = v.at(z[0].x, z[0].y), b = v.at(z[3].x, z[3].y);
+  await T.hold([a, b], 480);
+  const s = cells(await doc(), 0);
+  check('podržením a přetažením se dvě fotky prohodí', s[0].asset === z[3].asset && s[3].asset === z[0].asset && s[0].w === z[0].w);
 
-  // --- vrstvy přes seznam a lištu ---
-  await tool('Vrstvy');
-  check('seznam vrstev', await page.locator('.layers li').count() === 3);
-  await page.locator('.layer-pick').last().click();
-  const bottom = d.layers[0].id, order = async () => (await doc()).layers.map((l) => l.id);
-  await tool('Dopředu');
-  check('dopředu', (await order()).indexOf(bottom) > 0);
-  await tool('Dozadu');
-  check('dozadu', (await order()).indexOf(bottom) === 0);
-  await tool('Duplikovat');
-  check('duplikovat', (await order()).length === 4);
+  // --- smazání fotky z mřížky a vrácení ---
+  await tapCell(s[1]);
   await tool('Smazat');
-  check('smazat', (await order()).length === 3);
+  check('po smazání se ostatní roztáhnou', cells(await doc(), 0).length === 3);
   await page.locator('.toast button', { hasText: 'Vrátit' }).click();
-  check('smazanou vrstvu jde vrátit z hlášky', (await order()).length === 4);
+  check('smazání jde vrátit', cells(await doc(), 0).length === 4);
 
-  // --- výřez ---
-  await tool('Vrstvy');
-  await page.locator('.layer-pick').nth(2).click();
+  // --- další fotky na další snímky ---
+  await pick('Fotky', ['S1', 'L1', 'P2']);
+  await page.locator('dialog .segmented button', { hasText: 'Na další' }).click();
+  await page.getByLabel('Méně fotek na snímek').click();
+  await page.locator('dialog .btn-main').click();
   await page.waitForTimeout(350);
-  const sel = async () => page.locator('.tool', { hasText: 'Výřez' });
-  await (await sel()).click();
-  const mid = { x: b.x + b.width / 2, y: b.y + b.height / 2 };
-  await T.gesture([[{ x: mid.x - 40, y: mid.y }, { x: mid.x - 80, y: mid.y }], [{ x: mid.x + 40, y: mid.y }, { x: mid.x + 80, y: mid.y }]]);
-  await T.gesture([[mid, { x: mid.x + 30, y: mid.y + 30 }]]);
   d = await doc();
-  const cropped = d.layers.find((l) => l.cz > 1.5);
-  check('výřez: zvětšení a posun uvnitř rámečku', !!cropped && cropped.cx > 0 && cropped.cy > 0, cropped && `${cropped.cz.toFixed(2)}×`);
-  await tool('Hotovo'); await tool('Hotovo');
+  check('zbytek se rozdělí na nové snímky', d.frames === 3 && cells(d, 0).length === 4 && cells(d, 1).length === 2 && cells(d, 2).length === 1);
+  await tool('Rozvržení');
+  await page.waitForTimeout(350);
 
-  // --- text ---
+  // --- stránky: nabídka a tažení ---
+  const key = (doc) => Array.from({ length: doc.frames }, (_, f) => cells(doc, f).length).join('');
+  v = await view(d, 1);
+  const tab = async () => { const h = v.at(1.5 * 1080, v.H); await T.tap(h.x, h.y + 30); await page.waitForTimeout(350); };
+  const menu = async (t) => { await tab(); await page.locator('.menu button', { hasText: t }).click(); await page.waitForTimeout(450); return doc(); };
+  check('výchozí pořadí', key(d) === '421', key(d));
+  d = await menu('Posunout doleva');
+  check('posunout doleva', key(d) === '241', key(d));
+  await page.getByLabel('Zpět o krok').click();
+  await page.locator('.mini').tap({ position: { x: 196, y: 30 } });
+  await page.waitForTimeout(200);
+  d = await menu('Duplikovat');
+  check('duplikovat', key(d) === '4221' && new Set(d.layers.map((l) => l.id)).size === d.layers.length, key(d));
+  await page.getByLabel('Zpět o krok').click();
+  await page.locator('.mini').tap({ position: { x: 196, y: 30 } });
+  d = await menu('Přidat snímek vpravo');
+  check('přidat vpravo', key(d) === '4201', key(d));
+  await page.getByLabel('Zpět o krok').click();
+  await page.locator('.mini').tap({ position: { x: 196, y: 30 } });
+  d = await menu('Smazat snímek');
+  check('smazat snímek', key(d) === '41', key(d));
+  await page.locator('.toast button', { hasText: 'Vrátit' }).click();
+  await page.locator('.mini').tap({ position: { x: 196, y: 30 } });
+  await page.waitForTimeout(250);
+  const grip = v.at(1.5 * 1080, v.H);
+  await T.gesture([[{ x: grip.x - 30, y: grip.y + 30 }, { x: 388, y: grip.y + 20 }]], 14, 350);
+  await page.waitForTimeout(400);
+  d = await doc();
+  check('tažením za záložku se snímek přesune', key(d) === '412', key(d));
+
+  // --- volná fotka navrch: úchyty, rámeček, přes dva snímky ---
+  await page.locator('.mini').tap({ position: { x: 150, y: 30 } });
+  await pick('Fotky', ['S1']);
+  await page.locator('dialog .segmented button', { hasText: 'Volně' }).click();
+  await page.locator('dialog .btn-main').click();
+  await page.waitForTimeout(400);
+  d = await doc();
+  let free = d.layers.find((l) => l.type === 'photo' && !l.grid);
+  v = await view(d, Math.floor(free.x / 1080));
+  const right = v.at(free.x + free.w / 2, free.y);
+  await T.gesture([[right, { x: right.x - 40, y: right.y }]]);
+  let n = (await doc()).layers.find((l) => l.id === free.id);
+  check('tah za stranu ořízne fotku', Math.abs(free.w - n.w - 40 / v.z) < 9 / v.z && n.h === free.h && Math.abs(n.x - n.w / 2 - (free.x - free.w / 2)) < 0.01);
+  const corner = v.at(n.x + n.w / 2, n.y + n.h / 2);
+  await T.gesture([[corner, { x: corner.x + 30, y: corner.y + 40 }]]);
+  let m = (await doc()).layers.find((l) => l.id === free.id);
+  check('tah za roh zvětší, protější roh stojí', m.w > n.w * 1.1 && Math.abs(m.x - m.w / 2 - (n.x - n.w / 2)) < 0.01 && Math.abs(m.w / m.h - n.w / n.h) < 0.001);
+  await tool('Styl');
+  await page.locator('.tab', { hasText: 'Rámeček' }).first().click();
+  await page.getByLabel('Tloušťka rámečku', { exact: true }).fill('16');
+  await page.locator('.tab', { hasText: 'Stín' }).click();
+  await page.getByLabel('Stín', { exact: true }).fill('0.6');
+  await tool('Poloha');
+  await page.locator('.act', { hasText: 'Přes dva' }).click();
+  await page.waitForTimeout(350);
+  m = (await doc()).layers.find((l) => l.id === free.id);
+  check('styl a roztažení přes hranu dvou snímků', m.bw === 16 && m.sh === 0.6 && m.w === 2160 && m.x % 1080 === 0);
+  await tool('Hotovo');
+
+  // --- panorama přidá snímky samo ---
+  await page.getByLabel('Zpět na přehled').click();
+  await page.waitForSelector('.card');
+  await start(page, '1:1');
+  await pick('Fotky', ['PAN']);
+  d = await doc();
+  check('panorama se rozprostře přes nové snímky', d.frames === 4 && d.layers[0].w === 4320 && d.layers[0].h === 1080, `${d.frames} snímky`);
+  check('žádná chyba v konzoli (rozvržení)', errors.length === 0, errors.join(' | '));
+  await ctx.close();
+}
+
+/** Úpravy fotky, text, tvary, formát, náhled, export, ukládání a offline. */
+export async function editing(browser, base, device, check, { goOffline }) {
+  const { ctx, page, tool, doc, pick, errors, foreign } = await open(browser, base, device);
+  await start(page);
+  await pick('Fotky', ['L1']);
+  let d = await doc();
+  check('jedna fotka rovnou vyplní snímek a je vybraná', cells(d, 0).length === 1 && await page.locator('.tool-done').count() === 1);
+  await page.waitForTimeout(900);
+  const photo = async () => (await doc()).layers[0];
+
+  await tool('Úpravy');
+  await page.locator('.filter-chip', { hasText: 'Sytá' }).click();
+  await page.locator('.tab', { hasText: 'Jas' }).click();
+  await page.getByLabel('Jas', { exact: true }).fill('0.4');
+  let p = await photo();
+  check('filtr a jas', p.adj.bri === 0.4 && p.adj.sat > 0.3);
+  await page.getByLabel('Vrátit: Jas').click();
+  check('jas jde vynulovat', (await photo()).adj.bri === undefined);
+  await tool('Výřez');
+  await page.locator('.act', { hasText: 'Otočit' }).click();
+  await page.locator('.act', { hasText: 'Zrcadlit' }).click();
+  await page.getByLabel('Narovnat', { exact: true }).fill('-7');
+  p = await photo();
+  check('výřez: otočení, zrcadlení, narovnání', Math.abs(p.ct - Math.PI / 2 + (7 * Math.PI) / 180) < 0.01 && p.fx === true && p.w === 1080);
+  await tool('Hotovo');
+  await pick('Vyměnit', ['P1']);
+  p = await photo();
+  check('výměna fotky nechá úpravy', p.iw < p.ih && p.adj.sat > 0.3 && p.ct === 0);
+  await tool('Uvolnit');
+  check('uvolnění z rozvržení', !(await photo()).grid);
+  await tool('Hotovo');
+
   await tool('Text');
   await page.locator('.write').fill('Žluťoučký kůň\nu řeky');
   await page.locator('.writer .btn', { hasText: 'Hotovo' }).click();
@@ -163,38 +261,53 @@ export async function ui(browser, base, device, check, { goOffline }) {
   await page.getByLabel('Velikost textu').fill('700');
   await page.getByLabel('Vlevo').click();
   const text = (await doc()).layers.find((l) => l.type === 'text');
-  check('text: obsah, písmo, barva, velikost, zarovnání',
-    text.text === 'Žluťoučký kůň\nu řeky' && text.font === 'plakat' && text.color === '#E5412B' && text.size > 300 && text.align === 'left', `velikost ${text.size}`);
+  check('text: obsah, písmo, barva, velikost, zarovnání', text.text === 'Žluťoučký kůň\nu řeky' && text.font === 'plakat' && text.color === '#E5412B' && text.size > 300 && text.align === 'left');
+  await tool('Dozadu');
+  check('pořadí vrstev', (await doc()).layers[0].type === 'text');
+  await tool('Duplikovat');
+  check('duplikovat vrstvu', (await doc()).layers.length === 3);
   await tool('Hotovo');
-
-  // --- pozadí a snímky ---
+  await tool('Tvary');
+  await page.getByLabel('Hvězda').click();
+  check('tvar', (await doc()).layers.some((l) => l.type === 'shape'));
+  await tool('Hotovo');
   await tool('Pozadí');
   await page.getByLabel('Máta').click();
   check('barva pozadí', (await doc()).bg === '#A9D3C8');
-  await tool('Snímky');
-  await page.getByLabel('Přidat snímek').click();
-  await page.locator('dialog button', { hasText: '1:1' }).click();
-  await page.getByRole('slider', { name: 'Počet snímků' }).fill('20');
+  await tool('Vrstvy');
+  check('seznam vrstev', await page.locator('.layers li').count() === 4);
   await page.getByLabel('Zavřít').click();
-  d = await doc();
-  check('až 20 snímků a formát 1:1', d.frames === 20 && d.ratio === '1:1');
-  await undo.click();
-  await undo.click();
-  d = await doc();
-  check('počet i formát jdou vrátit', d.frames < 20 && d.ratio === '4:5', `${d.frames} snímků, ${d.ratio}`);
 
-  // --- náhled ---
+  await tool('Formát');
+  await page.locator('.formats button', { hasText: '9:16' }).click();
+  check('změna formátu', (await doc()).ratio === '9:16');
+  await page.locator('dialog .segmented button', { hasText: 'Na šířku' }).click();
+  check('orientace na šířku', (await doc()).ratio === '16:9');
+  await page.locator('dialog .segmented button', { hasText: 'Na výšku' }).click();
+  await page.getByLabel('Zavřít').click();
+  const undo = page.getByLabel('Zpět o krok'), redo = page.getByLabel('Znovu');
+  for (let i = 0; i < 40 && !(await undo.isDisabled()); i++) await undo.click();
+  check('zpět až na začátek', (await doc()).layers.length === 0);
+  for (let i = 0; i < 40 && !(await redo.isDisabled()); i++) await redo.click();
+  d = await doc();
+  check('znovu až na konec', d.layers.length === 4 && d.ratio === '9:16');
+
+  await pick('Fotky', ['L1', 'P2', 'S1']);
+  await page.locator('dialog .segmented button', { hasText: 'Na další' }).click();
+  await page.locator('dialog .btn-main').click();
+  await page.waitForTimeout(350);
+  d = await doc();
   await page.getByLabel('Náhled', { exact: true }).click();
-  const before = await page.locator('.pv-count').textContent();
-  await page.locator('.pv-track').evaluate((el) => el.scrollTo({ left: el.clientWidth * 3, behavior: 'instant' }));
+  await page.locator('.pv-track').evaluate((el) => el.scrollTo({ left: el.clientWidth, behavior: 'instant' }));
   await page.waitForTimeout(200);
-  check('náhled listuje po snímcích', (await page.locator('.pv-count').textContent()).startsWith('4 /') && before !== '4 / 5');
+  check('náhled listuje po snímcích', await page.locator('.pv-count').textContent() === `2 / ${d.frames}`);
   await page.getByLabel('Zavřít náhled').click();
 
-  // --- export ---
   await page.locator('.topbar .btn', { hasText: 'Export' }).click();
   await page.waitForSelector('.thumbs');
-  await page.waitForTimeout(5500); // čerstvé klepnutí mezitím vyprší, jako u pomalejšího telefonu
+  const size = await page.locator('.thumbs img').first().evaluate(async (i) => { await i.decode(); return `${i.naturalWidth}×${i.naturalHeight}`; });
+  check('export v rozměru formátu', size === '1080×1920', size);
+  await page.waitForTimeout(5300); // čerstvé klepnutí mezitím vyprší, jako u pomalejšího telefonu
   await page.locator('.btn', { hasText: 'Uložit do Fotek' }).click();
   const shared = await page.evaluate(() => window.shared);
   check('sdílení souborů z klepnutí', shared.length === d.frames && shared.every((f) => f.type === 'image/jpeg' && f.size > 5000), shared.map((f) => f.name).join(', '));
@@ -202,8 +315,14 @@ export async function ui(browser, base, device, check, { goOffline }) {
   page.on('download', (x) => got.push(x.suggestedFilename()));
   await page.locator('.btn', { hasText: 'Stáhnout JPG' }).click();
   await page.waitForTimeout(d.frames * 400 + 300);
-  check('záložní stažení', got.length === d.frames && got[0].endsWith('-01.jpg'), `${got.length} souborů`);
+  check('záložní stažení', got.length === d.frames && got[0].endsWith('-01.jpg'));
   await page.getByLabel('Zavřít', { exact: true }).click();
+
+  // --- chyba při načtení řekne, co se stalo ---
+  const [fc] = await Promise.all([page.waitForEvent('filechooser'), tool('Fotky')]);
+  await fc.setFiles([{ name: 'x.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('tohle není obrázek') }]);
+  await page.waitForSelector('text=se nepodařilo načíst');
+  check('nečitelný soubor popíše příčinu', (await page.locator('.toast', { hasText: 'nepodařilo' }).textContent()).includes('dekódování'));
 
   // --- ukládání a offline ---
   await page.getByLabel('Zpět na přehled').click();
@@ -220,32 +339,14 @@ export async function ui(browser, base, device, check, { goOffline }) {
   await page.waitForSelector('.stage');
   const fonts = await page.evaluate(() => [...document.fonts].filter((f) => f.status === 'loaded').length);
   check('offline: otevře se projekt i s písmy', fonts === 16, `${fonts} z 16 řezů`);
+  await pick('Fotky', ['S1']);
+  await page.locator('dialog .btn-main').click();
+  check('offline: jde přidat další fotku', (await doc()).layers.filter((l) => l.asset).length === d.layers.filter((l) => l.asset).length + 1);
   await page.locator('.topbar .btn', { hasText: 'Export' }).click();
   await page.waitForSelector('.thumbs');
-  check('offline: export funguje', await page.locator('.thumbs li').count() === rec.doc.frames);
+  check('offline: export funguje', await page.locator('.thumbs li').count() >= rec.doc.frames);
   await page.getByLabel('Zavřít', { exact: true }).click();
   await page.getByLabel('Zpět na přehled').click();
-
-  // --- šablona: rámečky mají přednost, přebytek se nabídne ---
-  await page.click('text=Nové leporelo');
-  await page.click('.tpl:has-text("Vlna")');
-  await page.waitForSelector('.stage');
-  const [fc] = await Promise.all([page.waitForEvent('filechooser'), tool('Fotky')]);
-  await fc.setFiles(Array.from({ length: 7 }, (_, i) => ({ ...files[1], name: `v${i}.jpg` })));
-  await page.waitForSelector('text=Rámečky jsou plné', { timeout: 15000 });
-  const photos = async () => (await doc()).layers.filter((l) => l.type === 'photo');
-  let ph = await photos();
-  const slots = ph.length;
-  check('šablona: fotky vyplní rámečky, zbytek čeká', slots === 5 && ph.every((l) => l.asset && l.mask === 'circle'));
-  await page.locator('.toast button', { hasText: 'Přidat volně' }).click();
-  await page.waitForFunction(() => !document.querySelector('.toast'), null, { timeout: 15000 });
-  ph = await photos();
-  check('zbylé fotky jdou přidat volně', ph.length === slots + 2, `${ph.length} fotek`);
-  await page.getByLabel('Zpět na přehled').click();
-  await page.getByLabel(/^Možnosti: Leporelo 2/).click();
-  await page.locator('.menu button', { hasText: 'Smazat' }).click();
-  await page.locator('.btn-main', { hasText: 'Smazat' }).click();
-  await page.waitForFunction(() => document.querySelectorAll('.card').length === 1);
 
   // --- správa projektů ---
   await page.getByLabel(/^Možnosti/).click();
@@ -255,7 +356,6 @@ export async function ui(browser, base, device, check, { goOffline }) {
   await page.getByLabel(/^Možnosti/).click();
   await page.locator('.menu button', { hasText: 'Duplikovat' }).click();
   await page.waitForSelector('text=(kopie)');
-  check('přejmenování a kopie projektu', await page.locator('.card').count() === 2);
   await page.getByLabel(/^Možnosti.*kopie/).click();
   await page.locator('.menu button', { hasText: 'Smazat' }).click();
   await page.locator('.btn-main', { hasText: 'Smazat' }).click();
@@ -263,9 +363,9 @@ export async function ui(browser, base, device, check, { goOffline }) {
   await page.locator('.card-open').click();
   await page.waitForSelector('.stage');
   await page.waitForTimeout(300);
-  check('smazání kopie nesebere fotky originálu', await page.locator('.toast', { hasText: 'chybí' }).count() === 0);
+  check('přejmenování, kopie a smazání; fotky originálu zůstaly', await page.locator('.toast', { hasText: 'chybí' }).count() === 0);
 
   check('žádný požadavek mimo appku', foreign.length === 0, foreign.join(' '));
-  check('žádná chyba v konzoli', errors.length === 0, errors.join(' | '));
+  check('žádná chyba v konzoli (úpravy)', errors.length === 0, errors.join(' | '));
   await ctx.close();
 }

@@ -24,7 +24,7 @@ export async function core(page, base, check) {
     const pano = await importPhoto(await photo(12000, 2600));
     const mk = (a, x, y, w, rot, extra = {}) => ({ id: a.id + x, type: 'photo', x, y, rot, w, h: (w * a.h) / a.w, mask: 'rect', asset: a.id, iw: a.w, ih: a.h, cx: 0, cy: 0, cz: 1, ...extra });
     const doc = (ratio) => ({
-      ratio, frames: 4, bg: '#dce7ec', layers: [
+      ratio, frames: 4, bg: '#dce7ec', grids: [], layers: [
         mk(pano, 2160, 500, 4000, 0),
         mk(big, 1111, 620, 903, 0.21),
         mk(big, 2160, 700, 700, -0.1, { h: 700, mask: 'circle', cz: 1.4 }),
@@ -39,7 +39,7 @@ export async function core(page, base, check) {
       const [wide, wctx] = makeCanvas(4320, H);
       const L = new FullLoader();
       const pics = { [big.id]: await L.get(big.id), [pano.id]: await L.get(pano.id) };
-      drawSlice(wctx, d, (id) => pics[id], 0, 4320, 1);
+      drawSlice(wctx, d, (l) => pics[l.asset], 0, 4320, 1);
       let max = 0, off = 0, total = 0;
       const [c, ctx] = makeCanvas(1080, H);
       for (let i = 0; i < 4; i++) {
@@ -63,6 +63,36 @@ export async function core(page, base, check) {
     }
     return out;
   });
+  // upravená, natočená a zrcadlená fotka přes hranu + shoda exportu s editorem
+  const t = await page.evaluate(async () => {
+    const { importPhoto, FullLoader, makeCanvas, layerPic } = await import('/src/assets.ts');
+    const { renderFrame } = await import('/src/export.ts');
+    const { drawSlice } = await import('/src/render.ts');
+    const { clampCrop, emptyDoc, newPhoto } = await import('/src/model.ts');
+    const c = document.createElement('canvas');
+    c.width = 1600; c.height = 1200;
+    const x = c.getContext('2d'), g = x.createLinearGradient(0, 0, 1600, 1200);
+    ['#e5412b', '#f0b429', '#0f3b45', '#8cc7bd'].forEach((s, i) => g.addColorStop(i / 3, s));
+    x.fillStyle = g; x.fillRect(0, 0, 1600, 1200);
+    const b = await new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.95));
+    const a = await importPhoto(new File([b], 'x.jpg', { type: '' }));
+    const base = clampCrop({ ...newPhoto(a.id, a.w, a.h), x: 1080, y: 700, w: 1500, h: 1000, rot: 0.1, ct: 0.3, fx: true, cz: 1.2, adj: { bri: 0.3, con: 0.4, sat: 0.3, tmp: 0.2, vig: 0.6 } });
+    const d = { ...emptyDoc('3:4', 2), layers: [base] }, L = new FullLoader();
+    const [f0, x0] = makeCanvas(1080, 1440), [f1, x1] = makeCanvas(1080, 1440), [w, wx] = makeCanvas(2160, 1440);
+    await renderFrame(d, 0, x0, L);
+    await renderFrame(d, 1, x1, L);
+    drawSlice(wx, d, layerPic, 0, 2160, 1);
+    const L0 = x0.getImageData(1079, 300, 1, 700).data, R0 = x1.getImageData(0, 300, 1, 700).data;
+    let jump = 0, diff = 0, n = 0;
+    for (let i = 0; i < L0.length; i++) jump = Math.max(jump, Math.abs(L0[i] - R0[i]));
+    for (const [cx, off] of [[x0, 0], [x1, 1080]]) {
+      const p = cx.getImageData(200, 400, 600, 600).data, q = wx.getImageData(off + 200, 400, 600, 600).data;
+      for (let i = 0; i < p.length; i++) { diff += Math.abs(p[i] - q[i]); n++; }
+    }
+    return { jump, mean: diff / n, plain: a.w };
+  });
+  check('upravená a natočená fotka na hraně nemá zlom', t.jump <= 6, `rozdíl sousedních sloupců ${t.jump}`);
+  check('export vypadá stejně jako editor', t.mean < 1.5, `průměrná odchylka ${t.mean.toFixed(2)} z 255`);
   check('fotka 48 Mpx se zmenší pod limit iOS', r.big.w * r.big.h <= 12.6e6 && Math.abs(r.big.w / r.big.h - 4 / 3) < 0.01, `${r.big.w}×${r.big.h}`);
   check('panorama si nechá šířku', r.pano.w > 7000, `${r.pano.w}×${r.pano.h}`);
   for (const ratio of ['4:5', '1:1']) {

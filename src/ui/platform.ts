@@ -10,15 +10,16 @@ export function pickPhotos(multiple: boolean, onFiles: (f: File[]) => void): voi
   input?.remove();
   const el = (input = document.createElement('input'));
   el.type = 'file';
-  el.accept = 'image/*';
+  // Bez HEIC v seznamu převede iOS fotku na JPEG už při výběru. S obecným `image/*`
+  // dostane appka z plochy syrový HEIC, který nemusí jít přečíst.
+  el.accept = 'image/jpeg,image/png,image/webp';
   el.multiple = multiple;
   el.className = 'visually-hidden';
   el.tabIndex = -1;
   el.setAttribute('aria-hidden', 'true');
   el.addEventListener('change', () => {
     const files = [...(el.files ?? [])];
-    el.remove();
-    if (files.length) onFiles(files);
+    if (files.length) onFiles(files); // pole zůstává ve stránce, dokud se nevybírá znovu
   });
   document.body.append(el);
   el.click();

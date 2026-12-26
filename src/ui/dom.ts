@@ -96,28 +96,3 @@ export function segmented<T extends string>(label: string, items: { v: T; t: str
   const set = (v: T) => items.forEach((it, i) => btns[i].setAttribute('aria-pressed', String(it.v === v)));
   return { el: h('div', { class: 'segmented', aria: { role: 'group', label } }, ...btns), set };
 }
-
-export function stepper(label: string, value: number, min: number, max: number, fmt: (n: number) => string, onChange: (n: number) => void) {
-  const out = h('output', { class: 'stepper-val' });
-  const less = iconButton('minus', 'Ubrat snímek', () => go(value - 1));
-  const more = iconButton('plus', 'Přidat snímek', () => go(value + 1));
-  const range = h('input', {
-    type: 'range', min: String(min), max: String(max), step: '1', aria: { label },
-    oninput: () => go(Number(range.value)),
-  });
-  const show = () => {
-    out.textContent = fmt(value);
-    range.value = String(value);
-    less.disabled = value <= min;
-    more.disabled = value >= max;
-  };
-  const go = (n: number) => {
-    const next = Math.min(max, Math.max(min, n));
-    if (next === value) return;
-    value = next;
-    show();
-    onChange(next);
-  };
-  show();
-  return { el: h('div', { class: 'stepper' }, h('div', { class: 'stepper-row' }, less, out, more), range), set: (n: number) => { value = n; show(); } };
-}
