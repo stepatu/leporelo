@@ -1,0 +1,77 @@
+/** Jádro: návaznost hran, rozměry exportu a gesta – bez uživatelského rozhraní. */
+export async function core(page, base, check) {
+  await page.goto(`${base}/tests/e2e/blank.html`);
+  const r = await page.evaluate(async () => {
+    const { importPhoto, FullLoader, makeCanvas } = await import('/src/assets.ts');
+    const { renderFrame, renderFrames } = await import('/src/export.ts');
+    const { drawSlice } = await import('/src/render.ts');
+    const { loadFonts } = await import('/src/fonts.ts');
+    await loadFonts();
+
+    const photo = async (w, h, type = 'image/jpeg') => {
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      const x = c.getContext('2d');
+      const g = x.createLinearGradient(0, 0, w, h);
+      ['#e5412b', '#f0b429', '#0f3b45', '#8cc7bd', '#ffffff'].forEach((s, i) => g.addColorStop(i / 4, s));
+      x.fillStyle = g; x.fillRect(0, 0, w, h);
+      x.strokeStyle = '#000';
+      for (let i = 0; i < 60; i++) { x.lineWidth = 1 + (i % 7); x.beginPath(); x.arc((i * 911) % w, (i * 577) % h, 40 + i * 9, 0, 7); x.stroke(); }
+      const b = await new Promise((ok) => c.toBlob(ok, type, 0.95));
+      return new File([b], 'x', { type });
+    };
+    const big = await importPhoto(await photo(8064, 6048));
+    const pano = await importPhoto(await photo(12000, 2600));
+    const mk = (a, x, y, w, rot, extra = {}) => ({ id: a.id + x, type: 'photo', x, y, rot, w, h: (w * a.h) / a.w, mask: 'rect', asset: a.id, iw: a.w, ih: a.h, cx: 0, cy: 0, cz: 1, ...extra });
+    const doc = (ratio) => ({
+      ratio, frames: 4, bg: '#dce7ec', layers: [
+        mk(pano, 2160, 500, 4000, 0),
+        mk(big, 1111, 620, 903, 0.21),
+        mk(big, 2160, 700, 700, -0.1, { h: 700, mask: 'circle', cz: 1.4 }),
+        { id: 't', type: 'text', text: 'Příliš žluťoučký kůň', font: 'plakat', size: 333, color: '#0f3b45', align: 'center', wrap: null, rot: 0.03, x: 2100, y: 850 },
+        { id: 's', type: 'shape', kind: 'ellipse', w: 500, h: 500, color: '#e5412b', rot: 0, x: 3240, y: 300 },
+      ],
+    });
+    const out = { big, pano, seams: {}, sizes: {} };
+    for (const key of ['4:5 fotky', '1:1 fotky', '4:5', '1:1']) {
+      const ratio = key.slice(0, 3), H = ratio === '4:5' ? 1350 : 1080, d = doc(ratio);
+      if (key !== ratio) d.layers = d.layers.filter((l) => l.type === 'photo' && l.mask === 'rect' && !l.rot);
+      const [wide, wctx] = makeCanvas(4320, H);
+      const L = new FullLoader();
+      const pics = { [big.id]: await L.get(big.id), [pano.id]: await L.get(pano.id) };
+      drawSlice(wctx, d, (id) => pics[id], 0, 4320, 1);
+      let max = 0, off = 0, total = 0;
+      const [c, ctx] = makeCanvas(1080, H);
+      for (let i = 0; i < 4; i++) {
+        await renderFrame(d, i, ctx, L);
+        const a = ctx.getImageData(0, 0, 1080, H).data, b = wctx.getImageData(i * 1080, 0, 1080, H).data;
+        for (let p = 0; p < a.length; p++) {
+          const e = Math.abs(a[p] - b[p]);
+          total++;
+          if (e > max) max = e;
+          if (e > 5) off++;
+        }
+      }
+      out.seams[key] = { max, share: off / total };
+      if (key !== ratio) continue;
+      const files = await renderFrames(d, 'Léto u řeky!', () => {}, new AbortController().signal);
+      out.sizes[ratio] = await Promise.all(files.map(async (f) => {
+        const bm = await createImageBitmap(f);
+        const head = new Uint8Array(await f.arrayBuffer());
+        return { n: f.name, t: f.type, w: bm.width, h: bm.height, jpeg: head[0] === 0xff && head[1] === 0xd8, kb: Math.round(f.size / 1024) };
+      }));
+    }
+    return out;
+  });
+  check('fotka 48 Mpx se zmenší pod limit iOS', r.big.w * r.big.h <= 12.6e6 && Math.abs(r.big.w / r.big.h - 4 / 3) < 0.01, `${r.big.w}×${r.big.h}`);
+  check('panorama si nechá šířku', r.pano.w > 7000, `${r.pano.w}×${r.pano.h}`);
+  for (const ratio of ['4:5', '1:1']) {
+    // vnitřek fotek je totožný; u okrajů mimo celé pixely, písma a masek smí
+    // lišit jen vyhlazení několika krajních bodů
+    const p = r.seams[`${ratio} fotky`], s = r.seams[ratio];
+    check(`${ratio}: fotky přes hranu navazují`, p.max <= 16 && p.share < 1e-5, JSON.stringify(p));
+    check(`${ratio}: text a tvary přes hranu navazují`, s.share < 2e-4 && s.max < 80, JSON.stringify(s));
+    const H = ratio === '4:5' ? 1350 : 1080;
+    check(`${ratio}: JPG 1080×${H}`, r.sizes[ratio].length === 4 && r.sizes[ratio].every((f) => f.w === 1080 && f.h === H && f.jpeg && f.t === 'image/jpeg'), r.sizes[ratio].map((f) => `${f.n} ${f.kb} kB`).join(', '));
+  }
+}

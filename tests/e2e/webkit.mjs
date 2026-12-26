@@ -1,0 +1,123 @@
+/**
+ * Volitelná zkouška ve WebKitu (jádro Safari). Na Ubuntu:
+ *   apt install webkit2gtk-driver xvfb && xvfb-run -a npm run e2e:webkit
+ */
+import { spawn } from 'node:child_process';
+import { globSync } from 'node:fs';
+import { createServer as vite } from 'vite';
+import { core } from './core.mjs';
+import { pages } from './pages.mjs';
+
+const PORT = 4477;
+const driver = spawn('WebKitWebDriver', [`--port=${PORT}`], { stdio: 'ignore' });
+const wd = async (method, path, body) => {
+  const r = await fetch(`http://127.0.0.1:${PORT}${path}`, { method, body: body ? JSON.stringify(body) : undefined });
+  const j = await r.json();
+  if (j.value?.error) throw new Error(`${path.split('/').slice(3).join('/')}: ${j.value.message || j.value.error}`);
+  return j.value;
+};
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let failed = 0, total = 0;
+const check = (n, ok, d = '') => { total++; if (!ok) failed++; console.log(`${ok ? '  ok ' : 'CHYBA'}  ${n}${d ? `  (${d})` : ''}`); };
+
+let sid, dev, site;
+try {
+  await sleep(500);
+  const s = await wd('POST', '/session', { capabilities: { alwaysMatch: { browserName: 'MiniBrowser', 'webkitgtk:browserOptions': { binary: globSync('/usr/lib/*/webkit2gtk-4*/MiniBrowser')[0], args: ['--automation'] } } } });
+  sid = `/session/${s.sessionId}`;
+  console.log('WebKit', s.capabilities.browserVersion);
+  await wd('POST', `${sid}/timeouts`, { script: 60000, pageLoad: 20000 });
+  await wd('POST', `${sid}/window/rect`, { width: 420, height: 860 });
+  const page = {
+    goto: (url) => wd('POST', `${sid}/url`, { url }),
+    async evaluate(fn, arg) {
+      const r = await wd('POST', `${sid}/execute/async`, {
+        script: `const cb = arguments[1]; Promise.resolve().then(() => (${fn})(arguments[0])).then((v) => cb({ v }), (e) => cb({ e: String(e && e.stack || e) }));`, args: [arg ?? null],
+      });
+      if (r.e) throw new Error(r.e);
+      return r.v;
+    },
+  };
+  const click = async (css, text) => {
+    for (let i = 0; i < 60; i++) {
+      const el = await wd('POST', `${sid}/execute/sync`, { script: `return [...document.querySelectorAll(arguments[0])].find((e) => !arguments[1] || e.textContent.includes(arguments[1])) ?? null`, args: [css, text ?? null] });
+      if (el) { await wd('POST', `${sid}/element/${Object.values(el)[0]}/click`, {}); await sleep(150); return; }
+      await sleep(100);
+    }
+    throw new Error(`nenalezeno: ${css} ${text ?? ''}`);
+  };
+  const drag = async (a, b) => {
+    await wd('POST', `${sid}/actions`, { actions: [{ type: 'pointer', id: 'm', parameters: { pointerType: 'mouse' }, actions: [
+      { type: 'pointerMove', x: a[0], y: a[1], duration: 0 }, { type: 'pointerDown', button: 0 },
+      ...(b ? [1, 2, 3, 4, 5, 6].map((i) => ({ type: 'pointerMove', duration: 20, x: Math.round(a[0] + ((b[0] - a[0]) * i) / 6), y: Math.round(a[1] + ((b[1] - a[1]) * i) / 6) })) : []),
+      { type: 'pointerUp', button: 0 },
+    ] }] });
+    await sleep(350);
+  };
+
+  dev = await vite({ server: { port: 0, hmr: false, watch: null }, logLevel: 'error' });
+  await dev.listen();
+  await core(page, dev.resolvedUrls.local[0].replace(/\/$/, ''), check);
+
+  site = await pages();
+  await page.goto(site.url);
+  await click('.btn', 'Nové leporelo');
+  await click('.tpl', 'Šňůra');
+  await sleep(400);
+  // galerii v automatu otevřít nejde, soubory proto vložíme do pole přímo
+  await page.evaluate(() => { HTMLInputElement.prototype.click = function () { window.picker = this; }; });
+  await click('.tool', 'Fotky');
+  await page.evaluate(async () => {
+    const dt = new DataTransfer();
+    for (let i = 0; i < 6; i++) {
+      const c = document.createElement('canvas'); c.width = 1600; c.height = 1200;
+      const x = c.getContext('2d'); x.fillStyle = `hsl(${i * 60} 70% 50%)`; x.fillRect(0, 0, 1600, 1200); x.fillStyle = '#fff'; x.font = '600px sans-serif'; x.fillText(String(i + 1), 600, 800);
+      dt.items.add(new File([await new Promise((ok) => c.toBlob(ok, 'image/jpeg'))], `${i}.jpg`, { type: 'image/jpeg' }));
+    }
+    window.picker.files = dt.files;
+    window.picker.dispatchEvent(new Event('change'));
+    await new Promise((r) => setTimeout(r, 200));
+    while (document.querySelector('.toast')) await new Promise((r) => setTimeout(r, 100));
+  });
+  const read = () => page.evaluate(() => new Promise((ok, fail) => {
+    const r = indexedDB.open('leporelo');
+    r.onerror = () => fail(r.error);
+    r.onsuccess = () => { const q = r.result.transaction('projects').objectStore('projects').getAll(); q.onsuccess = () => { r.result.close(); ok(q.result[0].doc); }; };
+  }));
+  await sleep(1300);
+  let d = await read();
+  check('WebKit: fotky vyplní rámečky a uloží se do IndexedDB', d.layers.filter((l) => l.asset).length === 6);
+  const r = await page.evaluate(() => { const b = document.querySelector('.stage').getBoundingClientRect(); return [b.x, b.y, b.width, b.height]; });
+  const c = [Math.round(r[0] + r[2] / 2 - 10), Math.round(r[1] + r[3] / 2 - 30)];
+  await drag(c);
+  await drag(c, [c[0] + 60, c[1] + 40]);
+  await sleep(1000);
+  const e = await read();
+  const moved = e.layers.find((l, i) => l.x !== d.layers[i].x);
+  check('WebKit: výběr klepnutím a posun', !!moved, moved && `o ${Math.round(moved.x - d.layers.find((l) => l.id === moved.id).x)} jednotek`);
+  if (process.env.SHOT) (await import('node:fs')).writeFileSync(process.env.SHOT, Buffer.from(await wd('GET', `${sid}/screenshot`), 'base64'));
+  await click('.topbar .btn', 'Export');
+  const sizes = await page.evaluate(async () => {
+    while (!document.querySelector('.thumbs')) await new Promise((r) => setTimeout(r, 100));
+    return Promise.all([...document.querySelectorAll('.thumbs img')].map(async (i) => { i.loading = 'eager'; await i.decode(); return `${i.naturalWidth}×${i.naturalHeight}`; }));
+  });
+  check('WebKit: export 5 snímků', sizes.length === 5 && sizes.every((x) => x === '1080×1350'), sizes[0]);
+  if (process.env.SHOT) (await import('node:fs')).writeFileSync(process.env.SHOT.replace('.png', '-2.png'), Buffer.from(await wd('GET', `${sid}/screenshot`), 'base64'));
+  const sw = await page.evaluate(async () => { if (!navigator.serviceWorker) return null; await navigator.serviceWorker.ready; return (await caches.keys()).join(); });
+  if (sw === null) console.log('  --   WebKit: service worker není v této verzi zapnutý');
+  else {
+    check('WebKit: service worker a mezipaměť', sw.startsWith('leporelo-'), sw);
+    await page.goto(site.url); await sleep(300);
+    await site.stop(); site = null;
+    await wd('POST', `${sid}/refresh`, {});
+    await sleep(700);
+    check('WebKit: offline start', await page.evaluate(() => document.querySelectorAll('.card').length) === 1);
+  }
+} catch (e) { check('zkouška doběhla', false, e.message); }
+finally {
+  if (sid) await wd('DELETE', sid).catch(() => {});
+  driver.kill();
+  await dev?.close(); await site?.stop();
+}
+console.log(`\n${total - failed} z ${total} prošlo`);
+process.exit(failed ? 1 : 0);
