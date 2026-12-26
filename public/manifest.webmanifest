@@ -1,6 +1,6 @@
 {
-  "name": "Leporelo",
-  "short_name": "Leporelo",
+  "name": "Švenk",
+  "short_name": "Švenk",
   "description": "Navazující carousely na Instagram, přímo v telefonu.",
   "lang": "cs",
   "dir": "ltr",
@@ -8,12 +8,12 @@
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#D6D9D8",
-  "theme_color": "#D6D9D8",
+  "background_color": "#DBDADF",
+  "theme_color": "#DBDADF",
   "categories": ["photo", "productivity"],
   "icons": [
-    { "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
-    { "src": "./icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
-    { "src": "./icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    { "src": "./icons/svenk-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "./icons/svenk-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "./icons/svenk-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ]
 }

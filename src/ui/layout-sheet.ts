@@ -2,9 +2,8 @@ import type { EditorState } from '../editor-state';
 import { catalog, framePhotos, gridAt, layoutFrame, leaves, MAX_CELLS, measure, parse, sameLayout } from '../grid';
 import { frameH, FRAME_W, MAX_FRAMES, plural, type Ratio, type Tree } from '../model';
 import { insertFrame } from '../ops';
+import { SHADES } from '../theme';
 import { h, icon, sheet, toast } from './dom';
-
-const SHADES = ['#0F3B45', '#3F6C75', '#24596A', '#5B858B', '#7FA3A6'];
 
 /** Obrázek rozvržení ve skutečném poměru stran snímku. */
 export function layoutPic(src: string | null, ratio: Ratio, w: number): HTMLCanvasElement {

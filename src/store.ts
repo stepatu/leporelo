@@ -26,7 +26,7 @@ let dbp: Promise<IDBDatabase> | null = null;
 
 function open(): Promise<IDBDatabase> {
   dbp ??= new Promise<IDBDatabase>((resolve, reject) => {
-    const r = indexedDB.open('leporelo', 1);
+    const r = indexedDB.open('leporelo', 1) /* původní název appky; změna by smazala projekty */;
     r.onupgradeneeded = () => {
       r.result.createObjectStore('projects', { keyPath: 'id' });
       r.result.createObjectStore('assets', { keyPath: 'id' });

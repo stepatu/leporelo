@@ -11,14 +11,14 @@ export interface FontDef {
 }
 
 export const FONTS: FontDef[] = [
-  { id: 'grotesk', label: 'Grotesk', family: 'Leporelo Grotesk', weight: 700, lh: 1.08 },
-  { id: 'plakat', label: 'Plakát', family: 'Leporelo Plakat', weight: 400, lh: 1.16 },
-  { id: 'oblouk', label: 'Oblouk', family: 'Leporelo Oblouk', weight: 800, lh: 1.16 },
-  { id: 'kniha', label: 'Kniha', family: 'Leporelo Kniha', weight: 400, lh: 1.12 },
-  { id: 'moda', label: 'Móda', family: 'Leporelo Moda', weight: 500, italic: true, lh: 1.12 },
-  { id: 'rukopis', label: 'Rukopis', family: 'Leporelo Rukopis', weight: 700, lh: 0.98 },
-  { id: 'stroj', label: 'Stroj', family: 'Leporelo Stroj', weight: 700, lh: 1.14 },
-  { id: 'mriz', label: 'Mříž', family: 'Leporelo Mriz', weight: 600, lh: 0.96 },
+  { id: 'grotesk', label: 'Grotesk', family: 'Svenk Grotesk', weight: 700, lh: 1.08 },
+  { id: 'plakat', label: 'Plakát', family: 'Svenk Plakat', weight: 400, lh: 1.16 },
+  { id: 'oblouk', label: 'Oblouk', family: 'Svenk Oblouk', weight: 800, lh: 1.16 },
+  { id: 'kniha', label: 'Kniha', family: 'Svenk Kniha', weight: 400, lh: 1.12 },
+  { id: 'moda', label: 'Móda', family: 'Svenk Moda', weight: 500, italic: true, lh: 1.12 },
+  { id: 'rukopis', label: 'Rukopis', family: 'Svenk Rukopis', weight: 700, lh: 0.98 },
+  { id: 'stroj', label: 'Stroj', family: 'Svenk Stroj', weight: 700, lh: 1.14 },
+  { id: 'mriz', label: 'Mříž', family: 'Svenk Mriz', weight: 600, lh: 0.96 },
 ];
 
 const byId = new Map(FONTS.map((f) => [f.id, f]));

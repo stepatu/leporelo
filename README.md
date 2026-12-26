@@ -1,4 +1,4 @@
-# Leporelo
+# Švenk
 
 Webová appka (PWA) pro iPhone na tvorbu navazujících carouselů na Instagram.
 Fotky skládáš na jeden dlouhý pás a appka ho uloží po jednotlivých snímcích.

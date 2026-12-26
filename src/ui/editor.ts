@@ -1,4 +1,5 @@
-import { drawAccordion, foldBox, strip } from '../accordion';
+import { drawRow, fitRow, strip } from '../strip';
+import { ACCENT, INK, veil } from '../theme';
 import { cleanAdjust } from '../adjust';
 import { dropPreviews, importPhoto, layerPic, loadPreviews, PhotoError, toBlob } from '../assets';
 import { EditorState } from '../editor-state';
@@ -328,13 +329,13 @@ export async function renderEditor(root: HTMLElement, id: string, goHome: () => 
       case 'bg': return colorRow(() => ed.doc.bg, (c) => ed.live({ ...ed.doc, bg: c }), commit);
       case 'layout': layoutFor = frame; return layoutTray(ed, frame, memo('layout'), () => { panelKey = ''; update(); }, () => openLayouts(frame));
       case 'shapes': {
-        const tint = gridAt(ed.doc, frame) ? '#FFFFFF' : '#E5412B';
+        const tint = gridAt(ed.doc, frame) ? '#FFFFFF' : '#FF4B2B';
         return {
           el: h('div', { class: 'panel-row' }, ...SHAPES.map((s) => {
             const c = h('canvas', { width: 88, height: 88 }), x = c.getContext('2d')!, k = 68 / Math.max(s.w, s.h);
             x.translate(44, 44);
             x.scale(k, k);
-            drawLayer(x, { ...newShape(ed.doc, s, 0, '#0F3B45'), x: 0, y: 0, ...(s.stroke ? { stroke: s.stroke * 1.8 } : {}) }, null);
+            drawLayer(x, { ...newShape(ed.doc, s, 0, INK), x: 0, y: 0, ...(s.stroke ? { stroke: s.stroke * 1.8 } : {}) }, null);
             return h('button', {
               type: 'button', class: 'shape-chip', aria: { label: s.name },
               onclick: () => {
@@ -444,24 +445,24 @@ export async function renderEditor(root: HTMLElement, id: string, goHome: () => 
     draw();
   }
 
-  // ---------- minimapa: celý pás jako stojící leporelo ----------
+  // ---------- minimapa: celý pás ----------
   const mini = (() => {
     const ctx = miniCanvas.getContext('2d')!;
     let flat: HTMLCanvasElement | null = null, W = 0, H = 0, dpr = 1, busy = 0;
-    const box = () => foldBox(ed.doc.frames, frameH(ed.doc.ratio) / FRAME_W, W - 24, H - 10, 54);
+    const box = () => fitRow(ed.doc.frames, frameH(ed.doc.ratio) / FRAME_W, W - 24, H - 14, 48);
     const compose = () => {
       if (!flat || !W || !miniCanvas.isConnected) return;
-      const b = box(), n = ed.doc.frames, v = stage.visible(), k = b.pw / FRAME_W;
+      const b = box(), n = ed.doc.frames, v = stage.visible(), k = (b.pw + b.gap) / FRAME_W;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, W, H);
-      ctx.translate(12, 3);
-      drawAccordion(ctx, flat, flat.width, flat.height, n, b);
-      const l = Math.max(b.x, b.x + v.l * k), r = Math.min(b.x + n * b.pw, b.x + v.r * k);
-      ctx.fillStyle = 'rgba(214,217,216,.58)';
-      ctx.fillRect(b.x - 2, 0, l - b.x + 2, H - 6);
-      ctx.fillRect(r, 0, b.x + n * b.pw - r + 2, H - 6);
-      ctx.fillStyle = '#D93A22';
-      ctx.fillRect(l, H - 6, r - l, 2.5);
+      ctx.translate(12, 4);
+      drawRow(ctx, flat, flat.width, flat.height, n, b);
+      const l = Math.max(b.x, b.x + v.l * k), end = b.x + n * (b.pw + b.gap) - b.gap, r = Math.min(end, b.x + v.r * k);
+      ctx.fillStyle = veil(0.62);
+      ctx.fillRect(b.x - 2, 0, l - b.x + 2, H - 9);
+      ctx.fillRect(r, 0, end - r + 2, H - 9);
+      ctx.fillStyle = ACCENT;
+      ctx.beginPath(); ctx.roundRect(l, b.y + b.ph + 4, Math.max(3, r - l), 3, 1.5); ctx.fill();
     };
     const paint = () => {
       busy = 0;
@@ -480,7 +481,7 @@ export async function renderEditor(root: HTMLElement, id: string, goHome: () => 
     };
     const go = (e: PointerEvent) => {
       const b = box(), r = miniCanvas.getBoundingClientRect();
-      stage.scrollTo(((e.clientX - r.left - 12 - b.x) / b.pw) * FRAME_W);
+      stage.scrollTo(((e.clientX - r.left - 12 - b.x) / (b.pw + b.gap)) * FRAME_W);
     };
     miniCanvas.addEventListener('pointerdown', (e) => { try { miniCanvas.setPointerCapture(e.pointerId); } catch { /* nevadí */ } go(e); });
     miniCanvas.addEventListener('pointermove', (e) => { if (e.buttons || e.pointerType === 'touch') go(e); });

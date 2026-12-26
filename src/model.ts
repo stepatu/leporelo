@@ -4,6 +4,8 @@
  * Dokument se nikdy nemění na místě – každá úprava vrací nový objekt,
  * díky tomu je historie (zpět/znovu) jen seznam referencí.
  */
+import { INK } from './theme';
+
 export const FRAME_W = 1080;
 export const MIN_FRAMES = 1;
 export const MAX_FRAMES = 20;
@@ -215,7 +217,7 @@ export const newPhoto = (asset: string, iw: number, ih: number): PhotoLayer => (
 export function newText(doc: Doc, text: string, x: number): TextLayer {
   return {
     id: uid(), type: 'text', text, font: 'grotesk', size: 110,
-    color: isDark(doc.bg) ? '#FFFFFF' : '#0F3B45',
+    color: isDark(doc.bg) ? '#FFFFFF' : INK,
     align: 'center', wrap: 920, rot: 0, x, y: frameH(doc.ratio) / 2,
   };
 }
@@ -229,7 +231,7 @@ export function isDark(hex: string): boolean {
 export function slug(s: string): string {
   return (
     s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'leporelo'
+      .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'svenk'
   );
 }
 

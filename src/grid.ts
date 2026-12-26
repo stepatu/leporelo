@@ -3,9 +3,9 @@ import type { Box } from './geometry';
 import {
   clampCrop, frameH, FRAME_W, uid, type Doc, type Grid, type Layer, type PhotoLayer, type Tree,
 } from './model';
+import { TINTS } from './theme';
 
 export const MAX_CELLS = 16;
-const TINTS = ['#9FB4B5', '#86A1A6', '#B4C3C2', '#7893A0', '#A8B9AE', '#93A8B8'];
 
 /**
  * Nabídka rozvržení podle počtu fotek. Zápis: číslo = váha jedné fotky,

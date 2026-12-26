@@ -9,7 +9,7 @@ export interface Tray { el: HTMLElement; sync: () => void; tall?: boolean }
 export const SWATCHES: [string, string][] = [
   ['#FFFFFF', 'Bílá'], ['#12181B', 'Černá'], ['#0F3B45', 'Petrolejová'], ['#24596A', 'Modrozelená'], ['#D7E5EC', 'Obloha'],
   ['#A9D3C8', 'Máta'], ['#1F5A4C', 'Smrk'], ['#F0B429', 'Hořčice'], ['#E5412B', 'Rajče'], ['#8E2F3F', 'Višeň'],
-  ['#F7C6BD', 'Růžová'], ['#C9BFE3', 'Šeřík'], ['#ECEAE4', 'Papír'], ['#7A7F80', 'Šedá'],
+  ['#F7C6BD', 'Růžová'], ['#FFC23D', 'Šafrán'], ['#7C54F0', 'Ametyst'], ['#3A1D8A', 'Fialová'], ['#C9BFE3', 'Šeřík'], ['#ECEAE4', 'Papír'], ['#7A7F80', 'Šedá'],
 ];
 
 export function tabTray(tabs: Tab[], start: string, onTab: (id: string) => void, actions: TrayAction[] = []): Tray {

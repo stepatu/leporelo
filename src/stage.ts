@@ -5,6 +5,7 @@ import { measure, moveDivider, setGrid, swapCells, type Divider } from './grid';
 import { clamp, clampCrop, frameH, FRAME_W, isDark, MAX_FRAMES, resizeBox, scaleLayer, stripW, type Doc, type Grid, type Layer, type PhotoLayer } from './model';
 import { moveFrame } from './ops';
 import { drawContent, drawLayer, layerBounds, maskPath, sizeOf } from './render';
+import { ACCENT, INK, ink, PAPER, veil } from './theme';
 
 const TAP_SLOP = 7;
 const MIN_HIT = 44;
@@ -13,8 +14,6 @@ const EDGE = 34;
 const HOLD = 360;
 const TOP = 18;
 const BOTTOM = 58;
-const ACCENT = '#D93A22';
-const INK = '#0F3B45';
 
 type Side = 't' | 'r' | 'b' | 'l';
 type Handle =
@@ -588,7 +587,7 @@ export class Stage {
     const o = this.toScreen({ x: 0, y: 0 }), end = this.toScreen({ x: T, y: FH });
 
     // stín listu a přesah vybrané vrstvy mimo plátno
-    ctx.fillStyle = 'rgba(15,59,69,.16)';
+    ctx.fillStyle = ink(0.16);
     ctx.fillRect(o.x + 2, o.y + 5, end.x - o.x - 4, end.y - o.y);
     if (sel && !cell) {
       ctx.save();
@@ -683,7 +682,7 @@ export class Stage {
     const { ctx } = this, x = (i + 0.5) * FRAME_W, y = FH / 2, z = this.view.z;
     this.drawPlus({ x, y, w: FRAME_W, h: FH } as PhotoLayer);
     if (z * FRAME_W < 150) return;
-    ctx.font = `600 ${15 / z}px "Leporelo Grotesk", sans-serif`;
+    ctx.font = `600 ${15 / z}px "Svenk Grotesk", sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'alphabetic';
     ctx.fillStyle = isDark(this.ed.doc.bg) ? '#FFFFFF' : INK;
@@ -709,7 +708,7 @@ export class Stage {
       ctx.strokeStyle = 'rgba(255,255,255,.8)';
       ctx.beginPath(); ctx.moveTo(x, o.y); ctx.lineTo(x, end.y); ctx.stroke();
       ctx.lineDashOffset = 4.5;
-      ctx.strokeStyle = 'rgba(15,59,69,.6)';
+      ctx.strokeStyle = ink(0.6);
       ctx.beginPath(); ctx.moveTo(x, o.y); ctx.lineTo(x, end.y); ctx.stroke();
       ctx.setLineDash([]);
       ctx.lineDashOffset = 0;
@@ -726,10 +725,10 @@ export class Stage {
       const t = this.tab(i);
       if (!t || t.x > this.W || t.x + t.w < 0) continue;
       const cy = t.y + t.h / 2, wide = t.w > 80;
-      ctx.fillStyle = '#FAFBFA';
+      ctx.fillStyle = PAPER;
       ctx.beginPath(); ctx.roundRect(t.x, t.y, t.w, t.h, 6); ctx.fill();
       ctx.fillStyle = INK;
-      ctx.font = '700 15px "Leporelo Grotesk", sans-serif';
+      ctx.font = '700 15px "Svenk Grotesk", sans-serif';
       ctx.fillText(String(i + 1), t.x + t.w / 2, cy + 1);
       if (!wide) continue;
       for (let k = 0; k < 3; k++) for (const dx of [0, 6]) {
@@ -739,7 +738,7 @@ export class Stage {
     }
     const p = this.plusBox();
     if (p && p.x < this.W) {
-      ctx.strokeStyle = 'rgba(15,59,69,.55)';
+      ctx.strokeStyle = ink(0.55);
       ctx.lineWidth = 1.5;
       ctx.setLineDash([5, 5]);
       ctx.beginPath(); ctx.roundRect(p.x, p.y + 1, p.w, p.h - 2, 6); ctx.stroke();
@@ -771,7 +770,7 @@ export class Stage {
     const { ctx } = this, src = this.ed.doc.layers.find((l) => l.id === g.id), p = [...this.fingers.values()][0];
     if (src?.type !== 'photo' || !p) return;
     const c = this.toScreen(src), z = this.view.z;
-    ctx.fillStyle = 'rgba(214,217,216,.72)';
+    ctx.fillStyle = veil(0.72);
     ctx.fillRect(c.x - (src.w * z) / 2, c.y - (src.h * z) / 2, src.w * z, src.h * z);
     const over = this.ed.doc.layers.find((l) => l.id === g.over);
     if (over?.type === 'photo') this.outline(over, ACCENT, 4);
@@ -793,7 +792,7 @@ export class Stage {
     const { ctx, dpr } = this, doc = this.ed.doc, fw = FRAME_W * this.view.z, H = frameH(doc.ratio), p = [...this.fingers.values()][0];
     if (!p) return;
     const o = this.toScreen({ x: 0, y: 0 }), h = H * this.view.z;
-    ctx.fillStyle = 'rgba(214,217,216,.75)';
+    ctx.fillStyle = veil(0.75);
     ctx.fillRect(o.x + g.from * fw, o.y, fw, h);
     if (g.to !== g.from) {
       const x = o.x + (g.to + (g.to > g.from ? 1 : 0)) * fw;

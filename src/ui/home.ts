@@ -1,4 +1,4 @@
-import { accordionCanvas, strip } from '../accordion';
+import { panPic, strip } from '../strip';
 import { decode } from '../assets';
 import { loadFonts } from '../fonts';
 import { layoutFrame, setGrid } from '../grid';
@@ -12,8 +12,7 @@ import { isIOS, isStandalone } from './platform';
 const heightRatio = (r: Ratio): number => frameH(r) / FRAME_W;
 
 export function wordmark(): HTMLElement {
-  return h('h1', { class: 'wordmark', aria: { label: 'Leporelo' } },
-    ...['Le', 'po', 're', 'lo'].map((s) => h('span', { aria: { hidden: 'true' } }, s)));
+  return h('h1', { class: 'wordmark' }, h('img', { src: './icons/svenk.svg', alt: '', width: 54, height: 54 }), 'Švenk');
 }
 
 function when(t: number): string {
@@ -64,8 +63,8 @@ function installHint(): HTMLElement {
 
 /** Ukázka na prázdné úvodní obrazovce: čtyři snímky s různým rozvržením. */
 function demo(): Doc {
-  const tints = ['#E5412B', '#0F3B45', '#F0B429', '#3F7C85', '#F08E7E', '#24596A', '#A9D3C8'];
-  let doc: Doc = { ...emptyDoc('3:4', 4), bg: '#FAFBFA' }, i = 0;
+  const tints = ['#FF4B2B', '#3A1D8A', '#FFC23D', '#7C54F0', '#FF8A6B', '#5B34C9', '#A58BFF'];
+  let doc: Doc = { ...emptyDoc('3:4', 4), bg: '#FFFFFF' }, i = 0;
   for (const [f, src] of ['r(1,1,c(1,1))', 'r(3,2*c(1,1))', 'c(1,r(1,1,1))', 'r(c(1,1),1,c(1,1))'].entries()) {
     doc = layoutFrame(doc, f, [], src);
     const g = doc.grids[f];
@@ -77,7 +76,7 @@ function demo(): Doc {
 
 function emptyState(): HTMLElement {
   const s = strip(demo(), 280, () => null);
-  const c = accordionCanvas(s, s.width, s.height, 4, heightRatio('3:4'), 360, 136);
+  const c = panPic(s, s.width, s.height, 4, heightRatio('3:4'), 353, 150);
   c.setAttribute('aria-hidden', 'true');
   return h('div', { class: 'empty' }, c,
     h('h2', null, 'Víc fotek na snímek, víc snímků v\u00a0řadě'),
@@ -90,7 +89,7 @@ async function card(p: ProjectRec, open: (id: string) => void, refresh: () => Pr
   if (p.thumb) {
     try {
       const { img, free } = await decode(new Blob([p.thumb], { type: 'image/jpeg' }));
-      const c = accordionCanvas(img, img.naturalWidth, img.naturalHeight, doc.frames, heightRatio(doc.ratio), 340, 118, 86);
+      const c = panPic(img, img.naturalWidth, img.naturalHeight, doc.frames, heightRatio(doc.ratio), 353, 128);
       c.setAttribute('aria-hidden', 'true');
       free();
       pic = c;

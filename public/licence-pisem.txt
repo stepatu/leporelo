@@ -1,4 +1,4 @@
-Leporelo přibaluje tato písma pod licencí SIL Open Font License 1.1:
+Švenk přibaluje tato písma pod licencí SIL Open Font License 1.1:
 
 Copyright 2021 The Familjen Grotesk Project Authors (https://github.com/Familjen-Sthlm/Familjen-Grotesk)
 Copyright 2022 The Unbounded Project Authors (https://github.com/googlefonts/unbounded)

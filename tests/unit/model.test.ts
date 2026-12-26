@@ -124,5 +124,5 @@ describe('historie', () => {
 it('české tvary a názvy souborů', () => {
   expect([1, 2, 4, 5, 20].map(framesLabel)).toEqual(['1 snímek', '2 snímky', '4 snímky', '5 snímků', '20 snímků']);
   expect(slug('Léto u řeky!')).toBe('leto-u-reky');
-  expect(slug('🌊')).toBe('leporelo');
+  expect(slug('🌊')).toBe('svenk');
 });

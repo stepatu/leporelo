@@ -1,4 +1,4 @@
-import { accordionCanvas, strip } from '../accordion';
+import { rowPic, strip } from '../strip';
 import { layerPic } from '../assets';
 import { framePhotos, layoutFrame, MAX_CELLS } from '../grid';
 import { frameH, FRAME_W, MAX_FRAMES, plural, type Doc, type PhotoLayer } from '../model';
@@ -47,7 +47,7 @@ export function arrangeSheet(doc: Doc, frame: number, photos: PhotoLayer[], onDo
     const k = to - from + 1, ratio = frameH(doc.ratio) / FRAME_W;
     const part: Doc = { ...result, frames: k, grids: [], layers: result.layers.map((l) => ({ ...l, x: l.x - from * FRAME_W })) };
     const s = strip(part, 420, layerPic);
-    const c = accordionCanvas(s, s.width, s.height, k, ratio, 350, 230, 190);
+    const c = rowPic(s, s.width, s.height, k, ratio, 350, 230);
     c.setAttribute('role', 'img');
     c.setAttribute('aria-label', `Náhled: ${plural(k, 'snímek', 'snímky', 'snímků')}`);
     s.width = 0;

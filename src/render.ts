@@ -5,6 +5,7 @@
 import { boundsOf, type Box } from './geometry';
 import { cssFont, fontDef } from './fonts';
 import { layoutText } from './text';
+import { ink, TINTS } from './theme';
 import { coverScale, frameH, FRAME_W, type Doc, type Layer, type PhotoLayer, type ShapeLayer, type TextLayer } from './model';
 
 export type Pic = CanvasImageSource | null;
@@ -78,7 +79,7 @@ function drawPhoto(ctx: Ctx, l: PhotoLayer, pic: Pic, slots: boolean, flat?: Can
   const bleed = l.grid && !l.r && k !== 1 ? 0.6 / k : 0;
   if (empty || (!pic && !flat)) {
     maskPath(ctx, l, bleed);
-    ctx.fillStyle = l.tint ?? '#9FB4B5';
+    ctx.fillStyle = l.tint ?? TINTS[0];
     ctx.fill();
     if (empty) drawSlotPicture(ctx, l);
   } else {
@@ -122,7 +123,7 @@ function drawSlotPicture(ctx: Ctx, l: PhotoLayer): void {
   ctx.lineTo(w / 2, h / 2);
   ctx.lineTo(-w / 2, h / 2);
   ctx.fill();
-  ctx.fillStyle = 'rgba(15,59,69,.16)';
+  ctx.fillStyle = ink(0.16);
   ctx.beginPath();
   ctx.moveTo(-w / 2, h * 0.36);
   ctx.quadraticCurveTo(0, h * 0.16, w / 2, h * 0.38);
