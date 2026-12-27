@@ -6,13 +6,15 @@ Běží celá v telefonu: žádný server, žádné přihlášení, funguje i of
 
 ## Co umí
 
-- **víc fotek na jeden snímek:** 1–16 fotek v 87 rozvrženích, nebo automaticky podle poměru stran; mezery, okraj, rohy
+- **fotky i videa v jednom rozvržení:** 1–16 záběrů v 87 rozvrženích, nebo automaticky podle poměru stran; mezery, okraj, rohy
+- **video:** střih, zvuk, stejné úpravy a efekty jako u fotky; snímek s videem se uloží jako MP4, ostatní jako JPG
 - **stránky:** 1–20 snímků, přidat vlevo i vpravo, duplikovat, přesunout, smazat
 - **formáty:** 3:4, 9:16, 4:5 a 1:1, na výšku i na šířku
-- **nastavení fotky:** výměna, výřez s narovnáním a zrcadlením, filtry, jas, kontrast, stíny, světla, sytost, teplota,
-  vinětace, rámeček, rohy, stín, krytí
+- **filtry s intenzitou:** filmové (35 mm, Zlatý, Portrét, Chrom, Negativ, Noc 800, Analog, Vintage…), čisté a černobílé
+- **úpravy a efekty:** jas, kontrast, stíny, světla, sytost, teplota, vyblednutí; rozmazání, zrno, škrábance, prach, prosvícení, vinětace
+- výměna, výřez s narovnáním a zrcadlením, rámeček, rohy, stín, krytí
 - volné fotky, text a tvary přes hrany snímků, vrstvy, zpět a znovu
-- náhled s přejížděním, export do JPG přes sdílení nebo stažení
+- náhled s přejížděním; export v šířce 720, 1080 nebo 2160 px přes sdílení nebo stažení
 
 ## Ovládání
 
@@ -32,7 +34,7 @@ npm ci
 npm run dev          # místní server
 npm test             # jednotkové testy
 npm run build        # kontrola typů a sestavení do dist/
-npm run e2e          # průchod sestavenou appkou v Chromiu (nejdřív build)
+npm run e2e          # průchod sestavenou appkou v Chromiu (nejdřív build); s CHROME=cesta i video v H.264
 npm run e2e:webkit   # volitelně totéž jádro ve WebKitu, viz hlavička souboru
 npm run icons        # znovu vyrobí ikony
 ```
@@ -62,7 +64,10 @@ takže na názvu repozitáře nezáleží. S účtem zdarma musí být repozitá
 | `src/store.ts` | IndexedDB |
 | `src/grid.ts` | rozvržení fotek jako strom řádků a sloupců, automatický výběr |
 | `src/ops.ts` | snímky, vkládání fotek, změna formátu |
-| `src/adjust.ts` | barevné úpravy po pixelech (Safari neumí `ctx.filter`) |
+| `src/adjust.ts` | filtry a barevné úpravy po pixelech (Safari neumí `ctx.filter`) |
+| `src/develop.ts`, `src/effects.ts` | rozmazání, zrno, škrábance, prach, prosvícení |
+| `src/video.ts` | čtení videa a výroba MP4 přes WebCodecs (knihovna Mediabunny), načítá se až s prvním videem |
+| `src/players.ts` | živé přehrávání videí v editoru a náhledu |
 | `src/sw.js`, `vite.config.ts` | offline režim a seznam souborů k uložení |
 
 **Limity iOS.** Plátno v Safari smí mít nejvýš 16,7 Mpx. Fotky se proto ukládají
@@ -70,7 +75,10 @@ do 12,5 Mpx (fotka 12 Mpx projde beze změny), editor kreslí náhledy do 1,5 Mp
 a při exportu jsou v paměti nejvýš dvě fotky v plném rozlišení. Potřeba je iOS 16.4
 nebo novější.
 
+**Video.** Skládá se v telefonu, potřebuje iOS 16.4 (převod jiného zvuku než AAC iOS 26). Jeden klip má nejvýš
+60 sekund, delší Instagram v carouselu nevezme. Zvuk má na snímku jedno video.
+
 **Kde jsou data.** Projekty i fotky jsou jen v úložišti appky v telefonu. Smazáním
 ikony z plochy se smažou taky.
 
-Písma jsou pod licencí SIL OFL, viz `public/licence-pisem.txt`.
+Písma jsou pod licencí SIL OFL, Mediabunny pod MPL 2.0, viz `public/licence-pisem.txt`.

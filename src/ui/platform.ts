@@ -12,7 +12,7 @@ export function pickPhotos(multiple: boolean, onFiles: (f: File[]) => void): voi
   el.type = 'file';
   // Bez HEIC v seznamu převede iOS fotku na JPEG už při výběru. S obecným `image/*`
   // dostane appka z plochy syrový HEIC, který nemusí jít přečíst.
-  el.accept = 'image/jpeg,image/png,image/webp';
+  el.accept = 'image/jpeg,image/png,image/webp,video/mp4,video/quicktime,video/webm';
   el.multiple = multiple;
   el.className = 'visually-hidden';
   el.tabIndex = -1;

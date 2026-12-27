@@ -3,6 +3,8 @@
  * volají tytéž funkce, takže výsledek vypadá všude stejně.
  */
 import { boundsOf, type Box } from './geometry';
+import { drawnLook } from './adjust';
+import { drawEffects } from './effects';
 import { cssFont, fontDef } from './fonts';
 import { layoutText } from './text';
 import { ink, TINTS } from './theme';
@@ -59,8 +61,10 @@ export function drawContent(ctx: Ctx, l: PhotoLayer, pic: CanvasImageSource): vo
 
 const scaleOf = (ctx: Ctx): number => { const m = ctx.getTransform(); return Math.hypot(m.a, m.b); };
 
-/** `flat` = už hotová a upravená plocha celého snímku, z níž se jen vyřízne tvar (export). */
-function drawPhoto(ctx: Ctx, l: PhotoLayer, pic: Pic, slots: boolean, flat?: CanvasImageSource): void {
+/** Už hotová a upravená plocha v pixelech výstupu, z níž se jen vyřízne tvar (export). */
+export interface Flat { pic: CanvasImageSource; x: number; y: number }
+
+function drawPhoto(ctx: Ctx, l: PhotoLayer, pic: Pic, slots: boolean, flat?: Flat, phase = 0): void {
   const empty = l.asset === null;
   if (empty && !slots) return;
   const { w, h } = l, k = scaleOf(ctx);
@@ -87,14 +91,9 @@ function drawPhoto(ctx: Ctx, l: PhotoLayer, pic: Pic, slots: boolean, flat?: Can
       && Math.abs(w / h - l.iw / l.ih) * h < 0.5;
     ctx.save();
     if (!exact) { maskPath(ctx, l, bleed); ctx.clip(); }
-    if (flat) { ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(flat, 0, 0); ctx.restore(); } else drawContent(ctx, l, pic!);
-    if (l.adj?.vig) {
-      const R = Math.hypot(w, h) / 2, g = ctx.createRadialGradient(0, 0, R * 0.42, 0, 0, R);
-      g.addColorStop(0, 'rgba(0,0,0,0)');
-      g.addColorStop(1, `rgba(0,0,0,${0.75 * l.adj.vig})`);
-      ctx.fillStyle = g;
-      ctx.fillRect(-w / 2 - 1, -h / 2 - 1, w + 2, h + 2);
-    }
+    if (flat) { ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(flat.pic, flat.x, flat.y); ctx.restore(); } else drawContent(ctx, l, pic!);
+    const fx = drawnLook(l);
+    if (fx) drawEffects(ctx, w, h, fx, l.asset ?? l.id, phase);
     ctx.restore();
   }
   if (l.bw && !empty) {
@@ -177,11 +176,12 @@ function drawShape(ctx: Ctx, l: ShapeLayer): void {
   }
 }
 
-export function drawLayer(ctx: Ctx, l: Layer, pic: Pic, slots = true, flat?: CanvasImageSource): void {
+/** `phase` posouvá zrno mezi obrázky videa. */
+export function drawLayer(ctx: Ctx, l: Layer, pic: Pic, slots = true, flat?: Flat, phase = 0): void {
   ctx.save();
   ctx.translate(l.x, l.y);
   if (l.rot) ctx.rotate(l.rot);
-  if (l.type === 'photo') drawPhoto(ctx, l, pic, slots, flat);
+  if (l.type === 'photo') drawPhoto(ctx, l, pic, slots, flat, phase);
   else if (l.type === 'text') drawText(ctx, l);
   else drawShape(ctx, l);
   ctx.restore();
@@ -192,7 +192,7 @@ export function drawLayer(ctx: Ctx, l: Layer, pic: Pic, slots = true, flat?: Can
  * Plátno `ctx` má mít šířku `width * k` pixelů.
  */
 export function drawSlice(
-  ctx: Ctx, doc: Doc, getPic: GetPic, fromX: number, width: number, k: number, slots = true,
+  ctx: Ctx, doc: Doc, getPic: GetPic, fromX: number, width: number, k: number, slots = true, phase?: (l: PhotoLayer) => number,
 ): void {
   const H = frameH(doc.ratio);
   ctx.save();
@@ -205,7 +205,7 @@ export function drawSlice(
   for (const l of doc.layers) {
     const b = layerBounds(l);
     if (b.l >= view.r || b.r <= view.l || b.t >= view.b || b.b <= view.t) continue;
-    drawLayer(ctx, l, l.type === 'photo' && l.asset ? getPic(l) : null, slots);
+    drawLayer(ctx, l, l.type === 'photo' && l.asset ? getPic(l) : null, slots, undefined, l.type === 'photo' && phase ? phase(l) : 0);
   }
   ctx.restore();
 }

@@ -1,6 +1,7 @@
-import { adjustKey, applyAdjust, needsPixels } from './adjust';
-import { uid, type PhotoLayer } from './model';
-import { getAsset, putAsset, type AssetRec } from './store';
+import { applyLook, lookKey, needsPixels } from './adjust';
+import { develop, type Dev } from './develop';
+import { MAX_CLIP, uid, type PhotoLayer, type VideoClip } from './model';
+import { getAsset, putAsset, putVideo, type AssetRec } from './store';
 
 /**
  * iOS Safari dovolí plátno nejvýš 16,7 Mpx. Fotky proto ukládáme do 12,5 Mpx
@@ -50,7 +51,9 @@ export function sniff(b: Uint8Array): string {
   if (s.startsWith('\x89PNG')) return 'image/png';
   if (s.startsWith('GIF8')) return 'image/gif';
   if (s.startsWith('RIFF') && s.slice(8, 12) === 'WEBP') return 'image/webp';
-  if (s.slice(4, 8) === 'ftyp') return /avi[fs]/.test(s.slice(8, 12)) ? 'image/avif' : 'image/heic';
+  if (s.slice(4, 8) === 'ftyp') return /avi[fs]/.test(s.slice(8, 12)) ? 'image/avif' : /hei|hev|mif1|msf1/.test(s.slice(8, 12)) ? 'image/heic' : 'video/mp4';
+  if (/^(moov|mdat|wide|free)$/.test(s.slice(4, 8))) return 'video/quicktime';
+  if (b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3) return 'video/webm';
   return '';
 }
 
@@ -145,6 +148,36 @@ const keepUrl = async (id: string, blob: Blob): Promise<void> => {
 
 export const preview = (id: string): HTMLImageElement | null => previews.get(id) ?? null;
 
+export interface Imported { id: string; w: number; h: number; video?: VideoClip }
+
+/** Fotka i video z galerie; pozná se podle obsahu, ne podle přípony. */
+export async function importMedia(file: File): Promise<Imported> {
+  const head = new Uint8Array(await file.slice(0, 32).arrayBuffer().catch(() => new ArrayBuffer(0)));
+  const mime = sniff(head) || file.type;
+  return mime.startsWith('video/') ? importVideo(file) : importPhoto(file);
+}
+
+async function importVideo(file: File): Promise<Imported> {
+  const { probe } = await import('./video');
+  const v = await probe(file).catch((e: unknown) => {
+    throw e instanceof PhotoError ? e : new PhotoError('dekódování', `video, ${(file.size / 1e6).toFixed(0)} MB, ${e instanceof Error ? e.message || e.name : 'neznámá chyba'}`);
+  });
+  const src: Source = { pic: v.poster, w: v.poster.width, h: v.poster.height, free: () => freeCanvas(v.poster) };
+  try {
+    const full = await resized(src, FULL_AREA, 'image/jpeg', 0.9), prev = await resized(src, PREVIEW_AREA, 'image/jpeg', 0.84);
+    const rec: AssetRec = {
+      id: uid(), w: v.w, h: v.h, created: Date.now(), type: 'image/jpeg', full: await full.blob.arrayBuffer(),
+      prevType: 'image/jpeg', prev: await prev.blob.arrayBuffer(),
+    };
+    try { await putVideo(rec, file); } catch (e) {
+      if (e instanceof DOMException && e.name === 'QuotaExceededError') throw e;
+      throw new PhotoError('uložení', e instanceof Error ? `${e.name} ${e.message}` : 'databáze');
+    }
+    await keepUrl(rec.id, prev.blob);
+    return { id: rec.id, w: v.w, h: v.h, video: { dur: v.dur, in: 0, out: Math.min(v.dur, MAX_CLIP), audio: v.audio, mute: false } };
+  } finally { src.free(); }
+}
+
 export async function importPhoto(file: File): Promise<{ id: string; w: number; h: number }> {
   const bytes = await readBytes(file);
   const mime = sniff(new Uint8Array(bytes, 0, Math.min(16, bytes.byteLength))) || file.type;
@@ -182,16 +215,23 @@ export async function importPhoto(file: File): Promise<{ id: string; w: number; 
 
 // ---------- barevně upravené náhledy ----------
 
-const tuned = new Map<string, { key: string; canvas: HTMLCanvasElement }>();
+interface Tuned { key: string; canvas: HTMLCanvasElement; dev?: Dev }
+const tuned = new Map<string, Tuned>();
 let raw: { asset: string; data: ImageData } | null = null;
 const TUNED_MAX = 24;
 
 /** Náhled fotky včetně úprav. Přepočítá se, jen když se úpravy změní. */
 export function layerPic(l: PhotoLayer): CanvasImageSource | null {
   const img = l.asset ? preview(l.asset) : null;
-  if (!img || !l.asset || !l.adj || !needsPixels(l.adj)) return img;
-  const key = `${l.asset}|${adjustKey(l.adj)}`, hit = tuned.get(l.id);
+  if (!img || !l.asset || !(l.adj?.blur || needsPixels(l))) return img;
+  const key = `${l.asset}|${lookKey(l)}`, hit = tuned.get(l.id);
   if (hit?.key === key) return hit.canvas;
+  if (l.adj?.blur) {
+    if (hit && !hit.dev) freeCanvas(hit.canvas);
+    const dev = develop(img, img.naturalWidth, img.naturalHeight, l, hit?.dev);
+    remember(l.id, { key, canvas: dev.canvas, dev });
+    return dev.canvas;
+  }
   if (raw?.asset !== l.asset) {
     const s = fitArea(img.naturalWidth, img.naturalHeight, 1_100_000);
     const [c, ctx] = makeCanvas(s.w, s.h);
@@ -200,22 +240,26 @@ export function layerPic(l: PhotoLayer): CanvasImageSource | null {
     freeCanvas(c);
   }
   const { width: w, height: h } = raw.data;
-  let canvas = hit?.canvas;
+  let canvas = hit?.dev ? undefined : hit?.canvas;
   if (!canvas || canvas.width !== w || canvas.height !== h) {
     if (canvas) freeCanvas(canvas);
     [canvas] = makeCanvas(w, h);
   }
   const ctx = canvas.getContext('2d')!, out = ctx.createImageData(w, h);
-  applyAdjust(raw.data.data, out.data, l.adj);
+  applyLook(raw.data.data, out.data, l);
   ctx.putImageData(out, 0, 0);
-  tuned.delete(l.id);
-  tuned.set(l.id, { key, canvas });
+  remember(l.id, { key, canvas });
+  return canvas;
+}
+
+function remember(id: string, t: Tuned): void {
+  tuned.delete(id);
+  tuned.set(id, t);
   if (tuned.size > TUNED_MAX) {
     const [old, v] = tuned.entries().next().value!;
     freeCanvas(v.canvas);
     tuned.delete(old);
   }
-  return canvas;
 }
 
 /** Načte náhledy pro editor; vrací počet fotek, které v úložišti chybí. */

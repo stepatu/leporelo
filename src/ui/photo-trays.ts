@@ -1,8 +1,10 @@
-import { applyAdjust, PRESETS, sameAdjust } from '../adjust';
+import { applyLook, drawnLook, FILTERS } from '../adjust';
 import { preview } from '../assets';
 import type { EditorState } from '../editor-state';
 import { catalog, framePhotos, gridAt, layoutFrame, leaves, MAX_CELLS, parse, sameLayout, setGrid } from '../grid';
-import { clampCrop, frameH, FRAME_W, type Adjust, type Mask, type PhotoLayer } from '../model';
+import { drawEffects } from '../effects';
+import { clampCrop, frameH, FRAME_W, MAX_CLIP, type Adjust, type Mask, type PhotoLayer, type VideoClip } from '../model';
+import { seek } from '../players';
 import { layerBounds } from '../render';
 import type { Stage } from '../stage';
 import { h, icon, iconButton, segmented, toast } from './dom';
@@ -72,34 +74,99 @@ export function layoutTray(ed: EditorState, frame: number, memo: Memo, redraw: (
 
 // ---------- barevné úpravy ----------
 
-const PARAMS: { id: keyof Adjust; label: string; min: number }[] = [
+type Param = { id: keyof Adjust; label: string; min: number };
+const PARAMS: Param[] = [
   { id: 'bri', label: 'Jas', min: -1 }, { id: 'con', label: 'Kontrast', min: -1 }, { id: 'lo', label: 'Stíny', min: -1 }, { id: 'hi', label: 'Světla', min: -1 },
-  { id: 'sat', label: 'Sytost', min: -1 }, { id: 'tmp', label: 'Teplota', min: -1 }, { id: 'vig', label: 'Vinětace', min: 0 }, { id: 'fade', label: 'Vyblednutí', min: 0 },
+  { id: 'sat', label: 'Sytost', min: -1 }, { id: 'tmp', label: 'Teplota', min: -1 }, { id: 'fade', label: 'Vyblednutí', min: 0 },
+];
+const EFFECTS: Param[] = [
+  { id: 'blur', label: 'Rozmazání', min: 0 }, { id: 'gr', label: 'Zrno', min: 0 }, { id: 'scr', label: 'Škrábance', min: 0 },
+  { id: 'dust', label: 'Prach', min: 0 }, { id: 'leak', label: 'Prosvícení', min: 0 }, { id: 'vig', label: 'Vinětace', min: 0 },
 ];
 
-export function adjustTray(get: () => PhotoLayer, set: (a: Adjust, live: boolean) => void, commit: () => void, memo: Memo, toAll: () => void): Tray {
+type SetAdjust = (a: Adjust, live: boolean) => void;
+const sliders = (list: Param[], get: () => PhotoLayer, set: SetAdjust, commit: () => void) => list.map((p) => ({
+  id: p.id, label: p.label,
+  body: () => slider({ label: p.label, min: p.min, max: 1, step: 0.01, fmt: pct, commit, get: () => get()?.adj?.[p.id] ?? 0, set: (v) => set({ ...get()?.adj, [p.id]: v }, true) }),
+}));
+
+export function effectsTray(get: () => PhotoLayer, set: SetAdjust, commit: () => void, memo: Memo, toAll: () => void): Tray {
+  return tabTray(sliders(EFFECTS, get, set, commit), memo.start, memo.onTab, [{ label: 'Použít na všechny fotky', run: toAll }]);
+}
+
+type SetFilter = (f: PhotoLayer['flt'], live: boolean) => void;
+
+/** Filtry s intenzitou a pod dalšími záložkami ruční úpravy barev. */
+export function adjustTray(get: () => PhotoLayer, set: SetAdjust, setFilter: SetFilter, commit: () => void, memo: Memo, toAll: () => void): Tray {
   const filters = () => {
-    const l = get(), img = l.asset ? preview(l.asset) : null, S = 104;
+    const l = get(), img = l.asset ? preview(l.asset) : null, S = 156;
     let data: ImageData | null = null;
     if (img) {
       const c = h('canvas', { width: S, height: S }), x = c.getContext('2d')!, k = S / Math.min(img.naturalWidth, img.naturalHeight);
+      x.imageSmoothingQuality = 'high';
       x.drawImage(img, (S - img.naturalWidth * k) / 2, (S - img.naturalHeight * k) / 2, img.naturalWidth * k, img.naturalHeight * k);
       data = x.getImageData(0, 0, S, S);
     }
-    const btns = PRESETS.map((p) => {
-      const c = h('canvas', { width: S, height: S });
-      if (data) { const x = c.getContext('2d')!, out = x.createImageData(S, S); applyAdjust(data.data, out.data, p.adj); x.putImageData(out, 0, 0); }
-      return h('button', { type: 'button', class: 'filter-chip', onclick: () => set({ ...p.adj }, false) }, c, h('span', null, p.name));
+    const btns = FILTERS.map((f) => {
+      const c = h('canvas', { width: S, height: S }), look = { flt: { id: f.id, k: 1 } };
+      if (data) {
+        const x = c.getContext('2d')!, out = x.createImageData(S, S), fx = drawnLook(look);
+        applyLook(data.data, out.data, look);
+        x.putImageData(out, 0, 0);
+        if (fx) {
+          // efekty ve stejném poměru jako na fotce široké asi půl snímku
+          x.save();
+          x.scale(S / 420, S / 420);
+          x.translate(210, 210);
+          drawEffects(x, 420, 420, fx, l.asset!, 0);
+          x.restore();
+        }
+      }
+      return h('button', { type: 'button', class: 'filter-chip', onclick: () => setFilter(f.id === 'nic' ? undefined : { id: f.id, k: 1 }, false) }, c, h('span', null, f.name));
     });
-    return { el: h('div', { class: 'panel-row' }, ...btns), sync: () => PRESETS.forEach((p, i) => btns[i].setAttribute('aria-pressed', String(sameAdjust(get()?.adj, p.adj)))) };
+    const power = slider({
+      label: 'Intenzita', min: 0, max: 1, step: 0.01, zero: 1, fmt: (v) => `${pct(v)}\u00a0%`, commit,
+      get: () => get()?.flt?.k ?? 1, set: (k) => { const f = get()?.flt; if (f) setFilter({ ...f, k }, true); },
+    });
+    power.el.prepend(h('span', { class: 'size-label' }, 'Intenzita'));
+    return {
+      el: h('div', { class: 'filters' }, h('div', { class: 'panel-row' }, ...btns), power.el),
+      sync: () => {
+        const id = get()?.flt?.id ?? 'nic';
+        FILTERS.forEach((f, i) => btns[i].setAttribute('aria-pressed', String(f.id === id)));
+        power.el.classList.toggle('off', id === 'nic');
+        power.sync();
+      },
+    };
   };
+  return { ...tabTray([{ id: 'filtry', label: 'Filtry', body: filters }, ...sliders(PARAMS, get, set, commit)], memo.start, memo.onTab, [{ label: 'Použít na všechny fotky', run: toAll }]), extra: true };
+}
+
+// ---------- video ----------
+
+const time = (v: number): string => `${Math.floor(v / 60)}:${(v % 60).toFixed(1).padStart(4, '0').replace('.', ',')}`;
+
+/** Střih a zvuk. Délka je nejvýš 60 s, delší video Instagram v carouselu nevezme. */
+export function videoTray(get: () => PhotoLayer, set: (v: Partial<VideoClip>) => void, commit: () => void, memo: Memo, alone: () => void): Tray {
+  const v0 = get().video!, clip = () => get()?.video ?? v0;
   return tabTray([
-    { id: 'filtry', label: 'Filtry', body: filters },
-    ...PARAMS.map((p) => ({
-      id: p.id, label: p.label,
-      body: () => slider({ label: p.label, min: p.min, max: 1, step: 0.01, fmt: pct, commit, get: () => get()?.adj?.[p.id] ?? 0, set: (v) => set({ ...get()?.adj, [p.id]: v }, true) }),
-    })),
-  ], memo.start, memo.onTab, [{ label: 'Použít na všechny fotky', run: toAll }]);
+    { id: 'od', label: 'Začátek', body: () => slider({ label: 'Začátek', min: 0, max: v0.dur, step: 0.1, fmt: time, commit, get: () => clip().in, set: (x) => {
+      const start = Math.max(0, Math.min(x, v0.dur - 0.5));
+      set({ in: start, out: Math.min(start + MAX_CLIP, Math.max(clip().out, start + 0.5)) });
+      seek(get().id, start);
+    } }) },
+    { id: 'do', label: 'Konec', body: () => slider({ label: 'Konec', min: 0, max: v0.dur, step: 0.1, zero: Math.min(v0.dur, MAX_CLIP), fmt: time, commit, get: () => clip().out, set: (x) => {
+      const out = Math.min(v0.dur, Math.max(x, 0.5)), start = Math.max(0, out - MAX_CLIP, Math.min(clip().in, out - 0.5));
+      set({ out, in: start });
+      seek(get().id, Math.max(start, out - 1.2));
+    } }) },
+    ...(v0.audio ? [{
+      id: 'zvuk', label: 'Zvuk', body: () => {
+        const s = segmented<'on' | 'off'>('Zvuk', [{ v: 'on', t: 'Se zvukem' }, { v: 'off', t: 'Bez zvuku' }], clip().mute ? 'off' : 'on', (x) => { if (x === 'on') alone(); else { set({ mute: true }); commit(); } });
+        return { el: h('div', { class: 'panel-row' }, s.el), sync: () => s.set(clip().mute ? 'off' : 'on') };
+      },
+    }] : []),
+  ], memo.start, memo.onTab);
 }
 
 // ---------- styl ----------

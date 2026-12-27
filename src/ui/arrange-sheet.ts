@@ -6,12 +6,17 @@ import { frameEmpty, scatter, spread } from '../ops';
 import { h, icon, iconButton, segmented, sheet } from './dom';
 
 export const photosLabel = (n: number): string => plural(n, 'fotka', 'fotky', 'fotek');
+/** „3 fotky a 1 video“ */
+export function itemsLabel(list: PhotoLayer[]): string {
+  const v = list.filter((p) => p.video).length, f = list.length - v;
+  return [f && photosLabel(f), v && plural(v, 'video', 'videa', 'videí')].filter(Boolean).join(' a ');
+}
 
 type Mode = 'here' | 'new' | 'free';
 
 /** Kam s vybranými fotkami: do tohoto snímku, na další snímky, nebo volně navrch. Výsledek je vidět hned. */
 export function arrangeSheet(doc: Doc, frame: number, photos: PhotoLayer[], onDone: (doc: Doc, frame: number, mode: Mode) => void): void {
-  const n = photos.length, old = framePhotos(doc, frame), blank = frameEmpty(doc, frame);
+  const clips = photos.some((p) => p.video), n = photos.length, old = framePhotos(doc, frame), blank = frameEmpty(doc, frame);
   const start = blank ? frame : frame + 1;
   const room = MAX_FRAMES - doc.frames + (blank ? 1 : 0);
   const minPer = Math.max(1, Math.ceil(n / Math.max(1, room))), maxPer = Math.min(MAX_CELLS, n);
@@ -23,8 +28,8 @@ export function arrangeSheet(doc: Doc, frame: number, photos: PhotoLayer[], onDo
 
   const view = h('div', { class: 'arrange-view' });
   const count = h('output', { class: 'stepper-val' });
-  const less = iconButton('minus', 'Méně fotek na snímek', () => { per--; pick = 0; draw(); });
-  const more = iconButton('plus', 'Víc fotek na snímek', () => { per++; pick = 0; draw(); });
+  const less = iconButton('minus', 'Méně na snímek', () => { per--; pick = 0; draw(); });
+  const more = iconButton('plus', 'Víc na snímek', () => { per++; pick = 0; draw(); });
   const steps = h('div', { class: 'stepper-row' }, less, count, more);
   const mix = h('button', { type: 'button', class: 'btn', onclick: () => { pick++; draw(); } }, icon('shuffle'), 'Jiné rozvržení');
 
@@ -38,7 +43,7 @@ export function arrangeSheet(doc: Doc, frame: number, photos: PhotoLayer[], onDo
       from = start;
       to = Math.min(result.frames - 1, start + Math.ceil(n / per) - 1);
     }
-    count.textContent = `${photosLabel(per)} na snímek`;
+    count.textContent = `${clips ? plural(per, 'záběr', 'záběry', 'záběrů') : photosLabel(per)} na snímek`;
     less.disabled = per <= minPer;
     more.disabled = per >= maxPer;
     steps.hidden = mode !== 'new' || maxPer <= minPer;
@@ -54,7 +59,7 @@ export function arrangeSheet(doc: Doc, frame: number, photos: PhotoLayer[], onDo
     view.replaceChildren(c);
   };
 
-  const s = sheet(photosLabel(n), [
+  const s = sheet(itemsLabel(photos), [
     view,
     ...(modes.length > 1 ? [segmented<Mode>('Kam vložit', modes, mode, (m) => { mode = m; pick = 0; draw(); }).el] : []),
     h('div', { class: 'arrange-opts' }, steps, mix),

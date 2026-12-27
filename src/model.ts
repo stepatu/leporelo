@@ -52,7 +52,8 @@ export interface PhotoLayer extends Base {
   ct?: number;
   fx?: boolean;
   fy?: boolean;
-  /** barevné úpravy; bez nich se kreslí originál */
+  /** filtr s intenzitou 0–1 a nad ním ruční úpravy; bez nich se kreslí originál */
+  flt?: { id: string; k: number };
   adj?: Adjust;
   /** styl: zaoblení a rámeček v jednotkách plátna, stín a průhlednost 0–1 */
   r?: number;
@@ -60,15 +61,24 @@ export interface PhotoLayer extends Base {
   bc?: string;
   sh?: number;
   op?: number;
+  /** video místo fotky; `asset` pak nese i jeho náhled */
+  video?: VideoClip;
   /** mřížka, do které fotka patří; pozici a velikost pak určuje ona */
   grid?: string;
   /** barva prázdného rámečku */
   tint?: string;
 }
 
-/** Všechny hodnoty −1 až 1, 0 = beze změny (vig a fade 0 až 1). */
+/** Instagram bere v carouselu video do 60 sekund. */
+export const MAX_CLIP = 60;
+
+/** Střih v sekundách od začátku souboru. Zvuk má na snímku nejvýš jedno video. */
+export interface VideoClip { dur: number; in: number; out: number; audio: boolean; mute: boolean }
+
+/** Všechny hodnoty −1 až 1, 0 = beze změny (efekty od `vig` dál 0 až 1). */
 export interface Adjust {
-  bri?: number; con?: number; sat?: number; tmp?: number; hi?: number; lo?: number; vig?: number; fade?: number;
+  bri?: number; con?: number; sat?: number; tmp?: number; hi?: number; lo?: number; fade?: number;
+  vig?: number; blur?: number; gr?: number; scr?: number; dust?: number; leak?: number;
 }
 
 /** Strom rozvržení: `r` = řádky pod sebou, `c` = sloupce vedle sebe, `l` = vrstva s fotkou. */
@@ -206,8 +216,9 @@ export function resizeBox(l: PhotoLayer, x: number, y: number, w: number, h: num
   });
 }
 
-export function putPhoto(l: PhotoLayer, asset: string, iw: number, ih: number): PhotoLayer {
-  return { ...l, asset, iw, ih, cx: 0, cy: 0, cz: 1, ct: 0, fx: false, fy: false };
+/** Vloží do rámečku jinou fotku nebo video; styl a úpravy zůstanou. */
+export function putPhoto(l: PhotoLayer, p: PhotoLayer): PhotoLayer {
+  return { ...l, asset: p.asset, iw: p.iw, ih: p.ih, video: p.video, cx: 0, cy: 0, cz: 1, ct: 0, fx: false, fy: false };
 }
 
 export const newPhoto = (asset: string, iw: number, ih: number): PhotoLayer => ({

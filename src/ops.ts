@@ -1,12 +1,14 @@
 /** Operace nad celým dokumentem: vrstvy, formát, snímky. */
+import { upgradeLook } from './adjust';
 import { boundsOf } from './geometry';
 import { frameOf, gridAt, layoutFrame, mapLeaves, shape, syncGrids } from './grid';
 import {
   clamp, clampCrop, frameH, FRAME_W, MAX_FRAMES, MIN_FRAMES, stripW, uid, type Doc, type Grid, type Layer, type PhotoLayer, type Ratio,
 } from './model';
 
-/** Projekty uložené starší verzí nemají mřížky. */
-export const normalize = (doc: Doc): Doc => (doc.grids ? doc : { ...doc, grids: [] });
+/** Projekty uložené starší verzí nemají mřížky a filtry mají zapsané v úpravách. */
+export const normalize = (doc: Doc): Doc =>
+  ({ ...doc, grids: doc.grids ?? [], layers: doc.layers.map((l) => (l.type === 'photo' ? upgradeLook(l) : l)) });
 
 export const removeLayer = (doc: Doc, id: string): Doc =>
   syncGrids({ ...doc, layers: doc.layers.filter((l) => l.id !== id) });

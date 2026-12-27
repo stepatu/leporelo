@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { applyAdjust, cleanAdjust, curves, PRESETS } from '../../src/adjust';
+import { applyLook, cleanAdjust, curves, drawnLook, FILTERS, needsPixels, upgradeLook } from '../../src/adjust';
+import { blurPixels, workSize } from '../../src/develop';
+import { outSize } from '../../src/export';
 import {
   autoTree, catalog, dropLeaf, framePhotos, gridAt, layoutFrame, leaves, MAX_CELLS, measure, moveDivider, parse, release, sameLayout, setGrid, shape, swapCells,
 } from '../../src/grid';
@@ -141,7 +143,8 @@ describe('přehazování snímků', () => {
 });
 
 describe('úpravy fotek', () => {
-  const px = (r: number, g: number, b: number, a: object) => { const s = Uint8ClampedArray.from([r, g, b, 255]), o = new Uint8ClampedArray(4); applyAdjust(s, o, a); return [...o]; };
+  const run = (r: number, g: number, b: number, l: object) => { const s = Uint8ClampedArray.from([r, g, b, 255]), o = new Uint8ClampedArray(4); applyLook(s, o, l); return [...o]; };
+  const px = (r: number, g: number, b: number, adj: object) => run(r, g, b, { adj });
   it('nula nic nemění a prázdné úpravy se neukládají', () => {
     expect(px(12, 130, 240, {})).toEqual([12, 130, 240, 255]);
     expect(cleanAdjust({ bri: 0, sat: 0.001 })).toBeUndefined();
@@ -157,7 +160,54 @@ describe('úpravy fotek', () => {
     expect(px(40, 40, 40, { lo: 0.6 })[0]).toBeGreaterThan(48);
     expect(px(220, 220, 220, { hi: -0.6 })[0]).toBeLessThan(215);
   });
+  it('intenzita filtru jde plynule od originálu po plný účinek', () => {
+    for (const f of FILTERS.slice(1)) {
+      const at = (k: number) => run(180, 90, 60, { flt: { id: f.id, k } })[0];
+      expect(at(0), f.name).toBe(180);
+      expect(Math.abs(at(0.5) - (180 + at(1)) / 2), f.name).toBeLessThanOrEqual(1);
+    }
+  });
+  it('kreslené efekty filtru se mění s intenzitou a sčítají s ručními', () => {
+    const half = drawnLook({ flt: { id: 'archiv', k: 0.5 }, adj: { gr: 0.2 } })!;
+    expect(half.scr).toBeCloseTo(0.31);
+    expect(half.gr).toBeCloseTo(0.525);
+    expect(drawnLook({ adj: { bri: 1 } })).toBeUndefined();
+    expect(needsPixels({ adj: { gr: 1, scr: 1, dust: 1, leak: 1, vig: 1, blur: 1 } })).toBe(false);
+  });
   it('křivky všech filtrů rostou, takže nevznikají zlomy', () => {
-    for (const p of PRESETS) for (const c of curves(p.adj)) for (let i = 1; i < 256; i++) expect(c[i], p.name).toBeGreaterThanOrEqual(c[i - 1]);
+    for (const f of FILTERS) for (const c of curves(f.look, f.tone)) for (let i = 1; i < 256; i++) expect(c[i], f.name).toBeGreaterThanOrEqual(c[i - 1]);
+  });
+  it('filtry bez opakování; Mlha a Sál jsou pryč, staré projekty se převedou', () => {
+    expect(new Set(FILTERS.map((f) => f.id)).size).toBe(FILTERS.length);
+    expect(FILTERS.some((f) => /Mlha|Sál/.test(f.name))).toBe(false);
+    const old = upgradeLook({ ...L('a'), adj: { fade: 0.6, con: 0.14, sat: -0.2, tmp: 0.14, hi: -0.15 } });
+    expect([old.flt, old.adj]).toEqual([{ id: '35mm', k: 1 }, undefined]);
+    expect(upgradeLook({ ...L('a'), adj: { bri: 0.3 } }).flt).toBeUndefined();
+  });
+});
+
+describe('rozmazání a rozlišení', () => {
+  it('zachová průměrný jas, vyhladí hranu a neztmaví okraje', () => {
+    const w = 60, h = 40, d = new Uint8ClampedArray(w * h * 4);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) d.set(x < 30 ? [200, 200, 200, 255] : [40, 40, 40, 255], (y * w + x) * 4);
+    blurPixels(d, w, h, 4);
+    const at = (x: number) => d[(20 * w + x) * 4];
+    expect(at(0)).toBeGreaterThan(196);
+    expect(at(59)).toBeLessThan(44);
+    expect(Math.abs(at(29) + at(30) - 240)).toBeLessThan(6);
+    for (let x = 1; x < w; x++) expect(at(x)).toBeLessThanOrEqual(at(x - 1));
+    expect(d[3]).toBe(255);
+  });
+  it('pracovní velikost nezávisí na rozlišení zdroje, proto editor odpovídá exportu', () => {
+    for (const b of [0.3, 0.6, 1]) expect(workSize(4000, 3000, b).w).toBe(workSize(1414, 1060, b).w);
+    expect(workSize(4000, 3000, 1).w).toBeLessThan(workSize(4000, 3000, 0.3).w);
+  });
+  it('rozlišení exportu: sudé rozměry pro všechny formáty', () => {
+    for (const ratio of ['3:4', '9:16', '4:5', '1:1', '4:3', '16:9', '5:4'] as const) for (const w of [720, 1080, 2160]) {
+      const o = outSize(emptyDoc(ratio, 1), w);
+      expect(o.w).toBe(w);
+      expect(o.h % 2).toBe(0);
+    }
+    expect(outSize(emptyDoc('3:4', 1), 2160)).toMatchObject({ w: 2160, h: 2880, k: 2 });
   });
 });

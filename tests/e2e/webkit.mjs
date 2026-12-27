@@ -67,7 +67,7 @@ try {
   // galerii v automatu otevřít nejde, soubory proto vložíme do pole přímo
   await page.evaluate(() => { HTMLInputElement.prototype.click = function () { window.picker = this; }; });
   const add = async (n) => {
-    await click('.tool', 'Fotky');
+    await click('.tool', 'Galerie');
     await page.evaluate(async (n) => {
       const dt = new DataTransfer();
       for (let i = 0; i < n; i++) {
@@ -99,18 +99,57 @@ try {
   await click('.tool', 'Úpravy');
   await click('.filter-chip', 'Černobílá');
   await click('.tab', 'Kontrast');
+  await click('.tool', 'Efekty');
   await click('.tool', 'Styl');
   await sleep(1200);
   d = await read();
-  check('WebKit: výběr klepnutím a barevné úpravy', d.layers.filter((l) => l.adj?.sat === -1).length === 1);
+  check('WebKit: výběr klepnutím a barevné úpravy', d.layers.filter((l) => l.flt?.id === 'cb').length === 1);
   if (process.env.SHOT) (await import('node:fs')).writeFileSync(process.env.SHOT, Buffer.from(await wd('GET', `${sid}/screenshot`), 'base64'));
   await click('.topbar .btn', 'Export');
+  await click('.export .btn', 'Vytvořit');
   const sizes = await page.evaluate(async () => {
     while (!document.querySelector('.thumbs')) await new Promise((r) => setTimeout(r, 100));
     return Promise.all([...document.querySelectorAll('.thumbs img')].map(async (i) => { i.loading = 'eager'; await i.decode(); return `${i.naturalWidth}×${i.naturalHeight}`; }));
   });
   check('WebKit: export', sizes.length === 2 && sizes.every((x) => x === '1080×1440'), sizes.join());
   if (process.env.SHOT) (await import('node:fs')).writeFileSync(process.env.SHOT.replace('.png', '-2.png'), Buffer.from(await wd('GET', `${sid}/screenshot`), 'base64'));
+  // --- video přímo v jádru Safari ---
+  const can = await page.evaluate(async () => typeof VideoEncoder !== 'undefined' && (await VideoEncoder.isConfigSupported({ codec: 'avc1.4d0028', width: 720, height: 960 }).catch(() => ({}))).supported === true);
+  if (!can) console.log('  --   WebKit: tahle sestava neumí vyrobit H.264, video přeskakuji');
+  else {
+    await page.goto(site.url);
+    await click('.btn', 'Nový projekt');
+    await click('.start', 'Příspěvek');
+    await sleep(400);
+    await page.evaluate(() => { HTMLInputElement.prototype.click = function () { window.picker = this; }; });
+    await click('.tool', 'Galerie');
+    const b64 = (await import('node:fs')).readFileSync('tests/fixtures/clip-h264-otocene.mov').toString('base64');
+    await page.evaluate(async (b64) => {
+      const dt = new DataTransfer();
+      dt.items.add(new File([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], 'IMG_1.MOV', { type: 'video/quicktime' }));
+      window.picker.files = dt.files;
+      window.picker.dispatchEvent(new Event('change'));
+      for (let i = 0; i < 100 && !document.querySelector('.tool-done') && ![...document.querySelectorAll('.toast')].some((t) => t.textContent.includes('nepodařilo')); i++) await new Promise((r) => setTimeout(r, 100));
+    }, b64);
+    const state = await page.evaluate(() => ({ ok: !!document.querySelector('.tool-done'), toast: document.querySelector('.toast')?.textContent ?? '' }));
+    check('WebKit: import videa z telefonu', state.ok, state.toast);
+    await sleep(900);
+    check('WebKit: video v editoru běží', await page.evaluate(() => [...document.querySelectorAll('.players video')].some((e) => !e.paused && e.currentTime > 0)));
+    if (state.ok) {
+      await click('.tool', 'Hotovo');
+      await click('.topbar .btn', 'Export');
+      await click('.size-card', 'Menší');
+      await click('.export .btn', 'Vytvořit');
+      const out = await page.evaluate(async () => {
+        for (let i = 0; i < 400 && !document.querySelector('.thumbs') && !document.querySelector('.export .btn-wide'); i++) await new Promise((r) => setTimeout(r, 100));
+        const v = document.querySelector('.thumbs video');
+        if (!v) return document.querySelector('.export')?.textContent;
+        if (v.readyState < 1) await new Promise((r) => v.addEventListener('loadedmetadata', r, { once: true }));
+        return `${v.videoWidth}×${v.videoHeight}, ${v.duration.toFixed(1)} s`;
+      });
+      check('WebKit: export videa do MP4', out === '720×960, 2.0 s', out);
+    }
+  }
   const sw = await page.evaluate(async () => { if (!navigator.serviceWorker) return null; await navigator.serviceWorker.ready; return (await caches.keys()).join(); });
   if (sw === null) console.log('  --   WebKit: service worker není v této verzi zapnutý');
   else {
@@ -119,7 +158,7 @@ try {
     await site.stop(); site = null;
     await wd('POST', `${sid}/refresh`, {});
     await sleep(700);
-    check('WebKit: offline start', await page.evaluate(() => document.querySelectorAll('.card').length) === 1);
+    check('WebKit: offline start', await page.evaluate(() => document.querySelectorAll('.card').length) >= 1);
   }
 } catch (e) { check('zkouška doběhla', false, e.message); }
 finally {

@@ -4,6 +4,7 @@ import { dist, hits, mid, normAngle, pinch, rotate, snapAngle, snapAxis, snapMov
 import { measure, moveDivider, setGrid, swapCells, type Divider } from './grid';
 import { clamp, clampCrop, frameH, FRAME_W, isDark, MAX_FRAMES, resizeBox, scaleLayer, stripW, type Doc, type Grid, type Layer, type PhotoLayer } from './model';
 import { moveFrame } from './ops';
+import { livePic, phaseOf, sync } from './players';
 import { drawContent, drawLayer, layerBounds, maskPath, sizeOf } from './render';
 import { ACCENT, INK, ink, PAPER, veil } from './theme';
 
@@ -85,18 +86,24 @@ export class Stage {
     canvas.addEventListener('wheel', this.onWheel, { passive: false });
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(canvas);
+    document.addEventListener('close', this.wake, true);
+    document.addEventListener('visibilitychange', this.wake);
     this.stopSub = ed.on(() => { this.clampView(); this.redraw(); });
     this.resize(false);
   }
 
   destroy(): void {
     this.ro.disconnect();
+    document.removeEventListener('close', this.wake, true);
+    document.removeEventListener('visibilitychange', this.wake);
     this.stopSub();
     cancelAnimationFrame(this.raf);
     clearTimeout(this.tapTimer);
     clearTimeout(this.holdTimer);
     this.canvas.width = 0;
   }
+
+  private wake = (): void => this.redraw();
 
   redraw(): void {
     this.dirty = true;
@@ -577,7 +584,8 @@ export class Stage {
     const world = () =>
       ctx.setTransform(dpr * v.z, 0, 0, dpr * v.z, dpr * (this.W / 2 - v.x * v.z), dpr * (this.cy - v.y * v.z));
     const screen = () => ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const pic = (l: Layer) => (l.type === 'photo' && l.asset ? layerPic(l) : null);
+    const pic = (l: Layer) => (l.type === 'photo' && l.asset ? livePic(l) : null);
+    const clips: PhotoLayer[] = [];
     const cell = !!sel && sel.type === 'photo' && !!sel.grid;
 
     screen();
@@ -626,12 +634,17 @@ export class Stage {
           ctx.restore();
         };
       }
-      drawLayer(ctx, l, pic(l));
+      if (l.type === 'photo' && l.video) clips.push(l);
+      drawLayer(ctx, l, pic(l), true, undefined, l.type === 'photo' ? phaseOf(l) : 0);
       if (l.type === 'photo' && !l.asset) this.drawPlus(l);
     }
     for (let i = 0; i < doc.frames; i++) if (this.blank(i)) this.drawInvite(i, FH);
     ctx.restore();
     (cropGhost as (() => void) | null)?.();
+
+    // videa běží jen v tom, co je vidět, a jen když nad plátnem není otevřený panel
+    sync(clips, !document.hidden && !document.querySelector('dialog[open]'), this.wake);
+    for (const l of clips) if (l !== sel) this.drawBadge(l);
 
     this.drawFolds(o, end);
     this.drawPages(o, end);
@@ -677,6 +690,26 @@ export class Stage {
     ctx.restore();
   }
 
+  /** Značka s délkou, aby šlo video poznat od fotky; v exportu není. */
+  private drawBadge(l: PhotoLayer): void {
+    const { ctx } = this, z = this.view.z, v = l.video!;
+    if (Math.min(l.w, l.h) * z < 64) return;
+    const p = this.toScreen({ x: l.x - (l.rot ? 0 : l.w / 2), y: l.y + (l.rot ? 0 : l.h / 2) }), s = Math.round(v.out - v.in);
+    const label = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+    ctx.save();
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    ctx.font = '700 12px "Svenk Grotesk", sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    const w = ctx.measureText(label).width + 25, x = p.x + 7, y = p.y - 27;
+    ctx.fillStyle = ink(0.78);
+    ctx.beginPath(); ctx.roundRect(x, y, w, 20, 4); ctx.fill();
+    ctx.fillStyle = '#FFFFFF';
+    ctx.beginPath(); ctx.moveTo(x + 7, y + 5.5); ctx.lineTo(x + 14.5, y + 10); ctx.lineTo(x + 7, y + 14.5); ctx.fill();
+    ctx.fillText(label, x + 18, y + 10.5);
+    ctx.restore();
+  }
+
   /** Výzva na prázdném snímku; v exportu není. */
   private drawInvite(i: number, FH: number): void {
     const { ctx } = this, x = (i + 0.5) * FRAME_W, y = FH / 2, z = this.view.z;
@@ -686,7 +719,7 @@ export class Stage {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'alphabetic';
     ctx.fillStyle = isDark(this.ed.doc.bg) ? '#FFFFFF' : INK;
-    ctx.fillText('Přidat fotky', x, y + 42 / z);
+    ctx.fillText('Přidat fotky a videa', x, y + 42 / z);
   }
 
   /** Sklady mezi snímky: zářezy nad a pod listem a jemná čárka přes obsah. */

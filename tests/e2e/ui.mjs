@@ -21,7 +21,7 @@ const picture = (page, w, h, hue) => page.evaluate(async ([w, h, hue]) => {
   return c.toDataURL('image/jpeg', 0.9).split(',')[1];
 }, [w, h, hue]);
 
-async function open(browser, base, device) {
+export async function open(browser, base, device) {
   const ctx = await browser.newContext({ ...device, defaultBrowserType: undefined, viewport: VIEW, acceptDownloads: true });
   const page = await ctx.newPage();
   page.setDefaultTimeout(6000);
@@ -70,8 +70,8 @@ async function open(browser, base, device) {
   return { ctx, page, T, tool, doc, files, pick, view, errors, foreign };
 }
 const leaves = (t) => ('l' in t ? [t.l] : t.k.flatMap(leaves));
-const cells = (d, frame) => { const g = d.grids.find((x) => x.frame === frame); return g ? leaves(g.tree).map((id) => d.layers.find((l) => l.id === id)) : []; };
-const start = async (page, format = '3:4') => { await page.locator('.home-foot .btn').click(); if (format === '3:4') await page.locator('.start', { hasText: 'Příspěvek' }).click(); else { await page.locator('.start', { hasText: 'Jiné' }).click(); await page.locator('.formats button', { hasText: format }).click(); } await page.waitForSelector('.stage'); await page.waitForTimeout(250); };
+export const cells = (d, frame) => { const g = d.grids.find((x) => x.frame === frame); return g ? leaves(g.tree).map((id) => d.layers.find((l) => l.id === id)) : []; };
+export const start = async (page, format = '3:4') => { await page.locator('.home-foot .btn').click(); if (format === '3:4') await page.locator('.start', { hasText: 'Příspěvek' }).click(); else { await page.locator('.start', { hasText: 'Jiné' }).click(); await page.locator('.formats button', { hasText: format }).click(); } await page.waitForSelector('.stage'); await page.waitForTimeout(250); };
 
 /** Rozvržení, stránky a volné fotky. */
 export async function layouts(browser, base, device, check) {
@@ -147,9 +147,9 @@ export async function layouts(browser, base, device, check) {
   check('smazání jde vrátit', cells(await doc(), 0).length === 4);
 
   // --- další fotky na další snímky ---
-  await pick('Fotky', ['S1', 'L1', 'P2']);
+  await pick('Galerie', ['S1', 'L1', 'P2']);
   await page.locator('dialog .segmented button', { hasText: 'Na další' }).click();
-  await page.getByLabel('Méně fotek na snímek').click();
+  await page.getByLabel('Méně na snímek').click();
   await page.locator('dialog .btn-main').click();
   await page.waitForTimeout(350);
   d = await doc();
@@ -193,7 +193,7 @@ export async function layouts(browser, base, device, check) {
 
   // --- volná fotka navrch: úchyty, rámeček, přes dva snímky ---
   await page.locator('.mini').tap({ position: { x: 150, y: 30 } });
-  await pick('Fotky', ['S1']);
+  await pick('Galerie', ['S1']);
   await page.locator('dialog .segmented button', { hasText: 'Volně' }).click();
   await page.locator('dialog .btn-main').click();
   await page.waitForTimeout(400);
@@ -224,7 +224,7 @@ export async function layouts(browser, base, device, check) {
   await page.getByLabel('Zpět na přehled').click();
   await page.waitForSelector('.card');
   await start(page, '1:1');
-  await pick('Fotky', ['PAN']);
+  await pick('Galerie', ['PAN']);
   d = await doc();
   check('panorama se rozprostře přes nové snímky', d.frames === 4 && d.layers[0].w === 4320 && d.layers[0].h === 1080, `${d.frames} snímky`);
   check('žádná chyba v konzoli (rozvržení)', errors.length === 0, errors.join(' | '));
@@ -235,20 +235,28 @@ export async function layouts(browser, base, device, check) {
 export async function editing(browser, base, device, check, { goOffline }) {
   const { ctx, page, tool, doc, pick, errors, foreign } = await open(browser, base, device);
   await start(page);
-  await pick('Fotky', ['L1']);
+  await pick('Galerie', ['L1']);
   let d = await doc();
   check('jedna fotka rovnou vyplní snímek a je vybraná', cells(d, 0).length === 1 && await page.locator('.tool-done').count() === 1);
   await page.waitForTimeout(900);
   const photo = async () => (await doc()).layers[0];
 
   await tool('Úpravy');
-  await page.locator('.filter-chip', { hasText: 'Sytá' }).click();
+  await page.locator('.filter-chip', { hasText: 'Chrom' }).click();
+  await page.getByLabel('Intenzita', { exact: true }).fill('0.6');
   await page.locator('.tab', { hasText: 'Jas' }).click();
   await page.getByLabel('Jas', { exact: true }).fill('0.4');
   let p = await photo();
-  check('filtr a jas', p.adj.bri === 0.4 && p.adj.sat > 0.3);
+  check('filtr s intenzitou a jas zvlášť', p.adj.bri === 0.4 && p.flt.id === 'chrom' && p.flt.k === 0.6);
   await page.getByLabel('Vrátit: Jas').click();
-  check('jas jde vynulovat', (await photo()).adj.bri === undefined);
+  check('jas jde vynulovat, filtr zůstane', !(await photo()).adj && (await photo()).flt.k === 0.6);
+  await tool('Efekty');
+  for (const [name, v] of [['Rozmazání', '0.5'], ['Zrno', '0.4'], ['Škrábance', '0.7'], ['Prach', '0.3'], ['Prosvícení', '0.6']]) {
+    await page.locator('.tab', { hasText: name }).click();
+    await page.getByLabel(name, { exact: true }).fill(v);
+  }
+  p = (await photo()).adj;
+  check('efekty: rozmazání, zrno, škrábance, prach, prosvícení', [p.blur, p.gr, p.scr, p.dust, p.leak].join() === '0.5,0.4,0.7,0.3,0.6');
   await tool('Výřez');
   await page.locator('.act', { hasText: 'Otočit' }).click();
   await page.locator('.act', { hasText: 'Zrcadlit' }).click();
@@ -258,7 +266,7 @@ export async function editing(browser, base, device, check, { goOffline }) {
   await tool('Hotovo');
   await pick('Vyměnit', ['P1']);
   p = await photo();
-  check('výměna fotky nechá úpravy', p.iw < p.ih && p.adj.sat > 0.3 && p.ct === 0);
+  check('výměna fotky nechá úpravy', p.iw < p.ih && p.flt.id === 'chrom' && p.ct === 0);
   await tool('Uvolnit');
   check('uvolnění z rozvržení', !(await photo()).grid);
   await tool('Hotovo');
@@ -305,7 +313,7 @@ export async function editing(browser, base, device, check, { goOffline }) {
   d = await doc();
   check('znovu až na konec', d.layers.length === 4 && d.ratio === '9:16');
 
-  await pick('Fotky', ['L1', 'P2', 'S1']);
+  await pick('Galerie', ['L1', 'P2', 'S1']);
   await page.locator('dialog .segmented button', { hasText: 'Na další' }).click();
   await page.locator('dialog .btn-main').click();
   await page.waitForTimeout(350);
@@ -317,7 +325,16 @@ export async function editing(browser, base, device, check, { goOffline }) {
   await page.getByLabel('Zavřít náhled').click();
 
   await page.locator('.topbar .btn', { hasText: 'Export' }).click();
-  await page.waitForSelector('.thumbs');
+  check('nabídka rozlišení', (await page.locator('.size-px').allTextContents()).join() === '720 × 1280,1080 × 1920,2160 × 3840' && await page.locator('.size-card[aria-pressed="true"]').textContent().then((t) => t.includes('Instagram')));
+  const dims = () => page.locator('.thumbs img').first().evaluate(async (i) => { await i.decode(); return `${i.naturalWidth}×${i.naturalHeight}`; });
+  await page.locator('.size-card').last().click();
+  await page.locator('.btn', { hasText: 'Vytvořit' }).click();
+  await page.waitForSelector('.thumbs', { timeout: 20000 });
+  check('maximální rozlišení', await dims() === '2160×3840', await dims());
+  await page.locator('.link', { hasText: 'Změnit rozlišení' }).click();
+  await page.locator('.size-card').nth(1).click();
+  await page.locator('.btn', { hasText: 'Vytvořit' }).click();
+  await page.waitForSelector('.thumbs', { timeout: 20000 });
   const size = await page.locator('.thumbs img').first().evaluate(async (i) => { await i.decode(); return `${i.naturalWidth}×${i.naturalHeight}`; });
   check('export v rozměru formátu', size === '1080×1920', size);
   await page.waitForTimeout(5300); // čerstvé klepnutí mezitím vyprší, jako u pomalejšího telefonu
@@ -332,7 +349,7 @@ export async function editing(browser, base, device, check, { goOffline }) {
   await page.getByLabel('Zavřít', { exact: true }).click();
 
   // --- chyba při načtení řekne, co se stalo ---
-  const [fc] = await Promise.all([page.waitForEvent('filechooser'), tool('Fotky')]);
+  const [fc] = await Promise.all([page.waitForEvent('filechooser'), tool('Galerie')]);
   await fc.setFiles([{ name: 'x.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('tohle není obrázek') }]);
   await page.waitForSelector('text=se nepodařilo načíst');
   check('nečitelný soubor popíše příčinu', (await page.locator('.toast', { hasText: 'nepodařilo' }).textContent()).includes('dekódování'));
@@ -352,11 +369,12 @@ export async function editing(browser, base, device, check, { goOffline }) {
   await page.waitForSelector('.stage');
   const fonts = await page.evaluate(() => [...document.fonts].filter((f) => f.status === 'loaded').length);
   check('offline: otevře se projekt i s písmy', fonts === 16, `${fonts} z 16 řezů`);
-  await pick('Fotky', ['S1']);
+  await pick('Galerie', ['S1']);
   await page.locator('dialog .btn-main').click();
   check('offline: jde přidat další fotku', (await doc()).layers.filter((l) => l.asset).length === d.layers.filter((l) => l.asset).length + 1);
   await page.locator('.topbar .btn', { hasText: 'Export' }).click();
-  await page.waitForSelector('.thumbs');
+  await page.locator('.btn', { hasText: 'Vytvořit' }).click();
+  await page.waitForSelector('.thumbs', { timeout: 20000 });
   check('offline: export funguje', await page.locator('.thumbs li').count() >= rec.doc.frames);
   await page.getByLabel('Zavřít', { exact: true }).click();
   await page.getByLabel('Zpět na přehled').click();

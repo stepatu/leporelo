@@ -73,6 +73,8 @@ describe('fotky', () => {
     expect(sniff(b('\x89PNG\r\n'))).toBe('image/png');
     expect(sniff(b('\0\0\0\x18ftypheic'))).toBe('image/heic');
     expect(sniff(b('RIFF1234WEBP'))).toBe('image/webp');
+    expect(sniff(b('\0\0\0\x14ftypqt  '))).toBe('video/mp4');
+    expect(sniff(b('\0\0\0\x20ftypisom'))).toBe('video/mp4');
     expect(sniff(b('nic'))).toBe('');
   });
   it('uložená fotka se vejde pod limit plátna v iOS i s poměrem stran', () => {

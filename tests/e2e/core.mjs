@@ -54,7 +54,7 @@ export async function core(page, base, check) {
       }
       out.seams[key] = { max, share: off / total };
       if (key !== ratio) continue;
-      const files = await renderFrames(d, 'Léto u řeky!', () => {}, new AbortController().signal);
+      const files = await renderFrames(d, 'Léto u řeky!', 1080, () => {}, new AbortController().signal);
       out.sizes[ratio] = await Promise.all(files.map(async (f) => {
         const bm = await createImageBitmap(f);
         const head = new Uint8Array(await f.arrayBuffer());
@@ -76,22 +76,32 @@ export async function core(page, base, check) {
     x.fillStyle = g; x.fillRect(0, 0, 1600, 1200);
     const b = await new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.95));
     const a = await importPhoto(new File([b], 'x.jpg', { type: '' }));
-    const base = clampCrop({ ...newPhoto(a.id, a.w, a.h), x: 1080, y: 700, w: 1500, h: 1000, rot: 0.1, ct: 0.3, fx: true, cz: 1.2, adj: { bri: 0.3, con: 0.4, sat: 0.3, tmp: 0.2, vig: 0.6 } });
+    const base = clampCrop({ ...newPhoto(a.id, a.w, a.h), x: 1080, y: 700, w: 1500, h: 1000, rot: 0.1, ct: 0.3, fx: true, cz: 1.2, flt: { id: '35mm', k: 0.7 }, adj: { bri: 0.2, con: 0.3, sat: 0.3, vig: 0.6, scr: 0.8, dust: 0.6, leak: 0.7, gr: 0.5 } });
     const d = { ...emptyDoc('3:4', 2), layers: [base] }, L = new FullLoader();
     const [f0, x0] = makeCanvas(1080, 1440), [f1, x1] = makeCanvas(1080, 1440), [w, wx] = makeCanvas(2160, 1440);
     await renderFrame(d, 0, x0, L);
     await renderFrame(d, 1, x1, L);
     drawSlice(wx, d, layerPic, 0, 2160, 1);
     const L0 = x0.getImageData(1079, 300, 1, 700).data, R0 = x1.getImageData(0, 300, 1, 700).data;
+    // zrno a škrábance se mezi sousedními sloupci liší vždycky, proto se hrana porovnává s jedním širokým plátnem
+    const L1 = wx.getImageData(1079, 300, 1, 700).data, R1 = wx.getImageData(1080, 300, 1, 700).data;
     let jump = 0, diff = 0, n = 0;
-    for (let i = 0; i < L0.length; i++) jump = Math.max(jump, Math.abs(L0[i] - R0[i]));
+    for (let i = 0; i < L0.length; i++) jump += (Math.abs(L0[i] - L1[i]) + Math.abs(R0[i] - R1[i])) / 2 / L0.length;
     for (const [cx, off] of [[x0, 0], [x1, 1080]]) {
       const p = cx.getImageData(200, 400, 600, 600).data, q = wx.getImageData(off + 200, 400, 600, 600).data;
       for (let i = 0; i < p.length; i++) { diff += Math.abs(p[i] - q[i]); n++; }
     }
-    return { jump, mean: diff / n, plain: a.w };
+    // rozmazané pozadí: editor kreslí z náhledu, export z plného rozlišení
+    const soft = { ...emptyDoc('3:4', 1), layers: [clampCrop({ ...newPhoto(a.id, a.w, a.h), x: 540, y: 720, w: 1080, h: 1440, adj: { blur: 0.7 } })] };
+    await renderFrame(soft, 0, x0, L);
+    drawSlice(x1, soft, layerPic, 0, 1080, 1);
+    const p = x0.getImageData(0, 0, 1080, 1440).data, q = x1.getImageData(0, 0, 1080, 1440).data;
+    let blur = 0;
+    for (let i = 0; i < p.length; i++) blur += Math.abs(p[i] - q[i]);
+    return { jump, mean: diff / n, blur: blur / p.length };
   });
-  check('upravená a natočená fotka na hraně nemá zlom', t.jump <= 6, `rozdíl sousedních sloupců ${t.jump}`);
+  check('filtr, zrno a škrábance přes hranu navazují', t.jump < 2, `průměrná odchylka na hraně ${t.jump.toFixed(2)} z 255`);
+  check('rozmazání je v exportu stejné jako v editoru', t.blur < 1.2, `průměrná odchylka ${t.blur.toFixed(2)} z 255`);
   check('export vypadá stejně jako editor', t.mean < 1.5, `průměrná odchylka ${t.mean.toFixed(2)} z 255`);
   check('fotka 48 Mpx se zmenší pod limit iOS', r.big.w * r.big.h <= 12.6e6 && Math.abs(r.big.w / r.big.h - 4 / 3) < 0.01, `${r.big.w}×${r.big.h}`);
   check('panorama si nechá šířku', r.pano.w > 7000, `${r.pano.w}×${r.pano.h}`);

@@ -13,6 +13,8 @@ export interface AssetRec {
   full: ArrayBuffer;
   prevType: string;
   prev: ArrayBuffer;
+  /** původní soubor videa; na rozdíl od fotek zůstává na disku a nečte se celý do paměti */
+  video?: Blob;
 }
 
 export interface ProjectRec extends Project {
@@ -54,7 +56,7 @@ async function run<T>(
       const tx = db.transaction(stores, mode);
       const req = fn(tx);
       tx.oncomplete = () => resolve(req ? req.result : (undefined as T));
-      tx.onerror = () => reject(tx.error);
+      tx.onerror = () => reject(tx.error ?? new DOMException('Zápis selhal', 'UnknownError'));
       tx.onabort = () => reject(tx.error ?? new DOMException('Zápis byl přerušen', 'AbortError'));
     });
   } catch (e) {
@@ -74,8 +76,21 @@ export const listProjects = async (): Promise<ProjectRec[]> =>
     .sort((a, b) => b.updated - a.updated);
 
 export const putAsset = (a: AssetRec) => run('assets', 'readwrite', (tx) => { tx.objectStore('assets').put(a); });
-export const getAsset = (id: string) =>
-  run<AssetRec | undefined>('assets', 'readonly', (tx) => tx.objectStore('assets').get(id));
+export async function getAsset(id: string): Promise<AssetRec | undefined> {
+  const rec = await run<(Omit<AssetRec, 'video'> & { video?: Blob | ArrayBuffer }) | undefined>('assets', 'readonly', (tx) => tx.objectStore('assets').get(id));
+  if (!rec) return undefined;
+  const { video } = rec;
+  return { ...rec, video: video instanceof ArrayBuffer ? new Blob([video], { type: 'video/mp4' }) : video };
+}
+
+/** Video jako soubor; kde to Safari nedovolí (třeba v anonymním panelu), uloží se jeho bajty. */
+export async function putVideo(a: AssetRec, file: Blob): Promise<void> {
+  try { await putAsset({ ...a, video: file }); } catch (e) {
+    if ((e instanceof DOMException && e.name === 'QuotaExceededError') || file.size > 400e6) throw e;
+    const video = await file.arrayBuffer();
+    await run('assets', 'readwrite', (tx) => { tx.objectStore('assets').put({ ...a, video }); });
+  }
+}
 
 export function assetsOf(p: Project): string[] {
   return p.doc.layers.flatMap((l) => (l.type === 'photo' && l.asset ? [l.asset] : []));

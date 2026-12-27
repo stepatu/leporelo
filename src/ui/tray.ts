@@ -4,7 +4,7 @@ import type { IconName } from './icons';
 
 export interface Tab { id: string; label: string; body: () => { el: HTMLElement; sync?: () => void } }
 export interface TrayAction { label: string; run: () => void }
-export interface Tray { el: HTMLElement; sync: () => void; tall?: boolean }
+export interface Tray { el: HTMLElement; sync: () => void; tall?: boolean; extra?: boolean }
 
 export const SWATCHES: [string, string][] = [
   ['#FFFFFF', 'Bílá'], ['#12181B', 'Černá'], ['#0F3B45', 'Petrolejová'], ['#24596A', 'Modrozelená'], ['#D7E5EC', 'Obloha'],
