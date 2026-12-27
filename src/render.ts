@@ -8,7 +8,7 @@ import { drawEffects, random, seedOf } from './effects';
 import { drawFrame, paneOf } from './frames';
 import { cssFont, fontDef } from './fonts';
 import { layoutText } from './text';
-import { ink, TINTS } from './theme';
+import { dark, TINTS } from './theme';
 import { coverScale, frameH, FRAME_W, isDark, type Doc, type Layer, type PhotoLayer, type ShapeLayer, type TextLayer } from './model';
 
 /** Obrázek videa se kreslí sám, protože zná své otočení. */
@@ -143,7 +143,7 @@ function drawSlotPicture(ctx: Ctx, l: PhotoLayer): void {
   ctx.lineTo(w / 2, h / 2);
   ctx.lineTo(-w / 2, h / 2);
   ctx.fill();
-  ctx.fillStyle = ink(0.16);
+  ctx.fillStyle = dark(0.16);
   ctx.beginPath();
   ctx.moveTo(-w / 2, h * 0.36);
   ctx.quadraticCurveTo(0, h * 0.16, w / 2, h * 0.38);

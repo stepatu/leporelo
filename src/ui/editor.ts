@@ -309,6 +309,7 @@ export async function renderEditor(root: HTMLElement, id: string, goHome: () => 
     undo.disabled = !ed.canUndo;
     redo.disabled = !ed.canRedo;
     stage.focus = panel === 'layout' ? stage.frame : null;
+    stage.bare = !!panel && ['frame', 'style', 'adjust', 'effects', 'color', 'textstyle', 'line'].includes(panel);
     stage.redraw();
 
     const keep = barFor === ed.selected ? bar.scrollLeft : 0;

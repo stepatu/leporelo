@@ -9,7 +9,7 @@ import { clamp, clampCrop, frameH, FRAME_W, isDark, MAX_FRAMES, resizeBox, scale
 import { moveFrame } from './ops';
 import { livePic, phaseOf, sync } from './players';
 import { drawContent, drawLayer, layerBounds, maskPath, sizeOf } from './render';
-import { ACCENT, INK, ink, PAPER, SOFT, veil } from './theme';
+import { ACCENT, DARK, dark, INK, PAPER, veil } from './theme';
 
 const TAP_SLOP = 7;
 const MIN_HIT = 44;
@@ -61,6 +61,8 @@ export class Stage {
   tappedEmpty: number | null = null;
   /** náhled ovládacích prvků Instagramu přes snímky */
   chrome: Chrome | null = null;
+  /** při úpravě vzhledu se výběr nekreslí, jinak by zakryl kraj fotky */
+  bare = false;
   private writing: string | null = null;
   private moved = new Set<() => void>();
   private W = 0;
@@ -278,6 +280,7 @@ export class Stage {
   }
 
   private grab(a: Pt, l: Layer): Handle | null {
+    if (this.bare) return null;
     let best: Handle | null = null, d = 24;
     for (const h of this.handles(l)) { const x = dist(a, h.p); if (x < d) { d = x; best = h; } }
     return best;
@@ -297,10 +300,11 @@ export class Stage {
     }
     return null;
   }
-  private plusBox(): { x: number; y: number; w: number; h: number } | null {
+  /** Plus za posledním snímkem; reaguje jen ono samo, ne místo kolem. */
+  private plusAt(): Pt | null {
     if (this.ed.doc.frames >= MAX_FRAMES) return null;
-    const o = this.toScreen({ x: stripW(this.ed.doc), y: 0 }), h = frameH(this.ed.doc.ratio) * this.view.z;
-    return { x: o.x + 4, y: o.y, w: 62, h };
+    const p = this.toScreen({ x: stripW(this.ed.doc), y: frameH(this.ed.doc.ratio) / 2 });
+    return { x: p.x + 28, y: p.y };
   }
   private blank(f: number): boolean {
     const doc = this.ed.doc;
@@ -558,9 +562,9 @@ export class Stage {
     const p = this.tap;
     this.tap = null;
     if (!p) return;
-    const page = this.tabAt(p), plus = this.plusBox();
+    const page = this.tabAt(p), plus = this.plusAt();
     if (page !== null) { this.ev.onPage(page); return; }
-    if (plus && p.x >= plus.x - 8 && p.y >= plus.y && p.y <= plus.y + plus.h) { this.ev.onAddPage(); return; }
+    if (plus && dist(p, plus) <= 25) { this.ev.onAddPage(); return; }
     const hit = this.hitLayer(p), f = Math.floor(this.toWorld(p).x / FRAME_W);
     this.tappedEmpty = !hit && this.blank(f) ? f : null;
     this.ev.onTap(hit, hit !== null && hit.id === this.ed.selected);
@@ -634,7 +638,7 @@ export class Stage {
     const o = this.toScreen({ x: 0, y: 0 }), end = this.toScreen({ x: T, y: FH });
 
     // stín listu a přesah vybrané vrstvy mimo plátno
-    ctx.fillStyle = ink(0.16);
+    ctx.fillStyle = 'rgba(0,0,0,.45)';
     ctx.fillRect(o.x + 2, o.y + 5, end.x - o.x - 4, end.y - o.y);
     if (sel && !cell && !this.writing) {
       ctx.save();
@@ -686,7 +690,7 @@ export class Stage {
     for (const l of clips) if (l !== sel) this.drawBadge(l);
 
     this.drawFolds(o, end);
-    if (!this.writing) this.drawPages(o, end);
+    if (!this.writing) this.drawPages();
     if (this.chrome && FH === 1920 && this.g?.kind !== 'page') {
       for (let i = 0; i < doc.frames; i++) {
         if ((i + 1) * FRAME_W < see.l || i * FRAME_W > see.r) continue;
@@ -716,7 +720,7 @@ export class Stage {
       const y = this.toScreen({ x: 0, y: this.guides.y }).y;
       ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(this.W, y); ctx.stroke();
     }
-    if (sel && !this.writing && this.g?.kind !== 'swap' && this.g?.kind !== 'page') this.drawSelection(sel);
+    if (sel && !this.bare && !this.writing && this.g?.kind !== 'swap' && this.g?.kind !== 'page') this.drawSelection(sel);
     if (this.g?.kind === 'swap') this.drawSwap(this.g);
     if (this.g?.kind === 'page' && this.g.to >= 0) this.drawPageDrag(this.g);
   }
@@ -727,9 +731,9 @@ export class Stage {
     if (Math.min(l.w, l.h) < r * 2.4) return;
     ctx.save();
     ctx.translate(l.x, l.y);
-    ctx.fillStyle = l.id ? '#FFFFFF' : SOFT;
+    ctx.fillStyle = l.id ? '#FFFFFF' : ACCENT;
     ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = INK;
+    ctx.strokeStyle = DARK;
     ctx.lineWidth = r * 0.13;
     ctx.lineCap = 'round';
     ctx.beginPath();
@@ -751,7 +755,7 @@ export class Stage {
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     const w = ctx.measureText(label).width + 25, x = p.x + 7, y = p.y - 27;
-    ctx.fillStyle = ink(0.78);
+    ctx.fillStyle = dark(0.78);
     ctx.beginPath(); ctx.roundRect(x, y, w, 20, 4); ctx.fill();
     ctx.fillStyle = '#FFFFFF';
     ctx.beginPath(); ctx.moveTo(x + 7, y + 5.5); ctx.lineTo(x + 14.5, y + 10); ctx.lineTo(x + 7, y + 14.5); ctx.fill();
@@ -767,7 +771,7 @@ export class Stage {
     ctx.font = `600 ${15 / z}px "Svenk Grotesk", sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'alphabetic';
-    ctx.fillStyle = isDark(this.ed.doc.bg) ? '#FFFFFF' : INK;
+    ctx.fillStyle = isDark(this.ed.doc.bg) ? '#FFFFFF' : DARK;
     ctx.fillText('Přidat fotky a videa', x, y + 42 / z);
   }
 
@@ -790,7 +794,7 @@ export class Stage {
       ctx.strokeStyle = 'rgba(255,255,255,.8)';
       ctx.beginPath(); ctx.moveTo(x, o.y); ctx.lineTo(x, end.y); ctx.stroke();
       ctx.lineDashOffset = 4.5;
-      ctx.strokeStyle = ink(0.6);
+      ctx.strokeStyle = dark(0.6);
       ctx.beginPath(); ctx.moveTo(x, o.y); ctx.lineTo(x, end.y); ctx.stroke();
       ctx.setLineDash([]);
       ctx.lineDashOffset = 0;
@@ -798,7 +802,7 @@ export class Stage {
   }
 
   /** Záložky pod snímky a plus za posledním. */
-  private drawPages(o: Pt, end: Pt): void {
+  private drawPages(): void {
     const { ctx } = this;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.textAlign = 'center';
@@ -818,19 +822,14 @@ export class Stage {
       }
       for (const dx of [0, 6, 12]) { ctx.beginPath(); ctx.arc(t.x + t.w - 26 + dx, cy, 1.9, 0, 7); ctx.fill(); }
     }
-    const p = this.plusBox();
-    if (p && p.x < this.W) {
-      // náznak dalšího snímku a na něm stejné bílé tlačítko, jako má záložka pod snímkem
-      const c = { x: p.x + p.w / 2, y: (o.y + end.y) / 2 }, r = 21;
-      ctx.fillStyle = ink(0.07);
-      ctx.beginPath(); ctx.roundRect(p.x, p.y, p.w, p.h, [0, 10, 10, 0]); ctx.fill();
-      ctx.fillStyle = PAPER;
-      ctx.beginPath(); ctx.arc(c.x, c.y, r, 0, 7); ctx.fill();
-      ctx.strokeStyle = ACCENT;
-      ctx.lineWidth = 2.25;
-      ctx.lineCap = 'round';
-      ctx.beginPath(); ctx.moveTo(c.x - 7.5, c.y); ctx.lineTo(c.x + 7.5, c.y); ctx.moveTo(c.x, c.y - 7.5); ctx.lineTo(c.x, c.y + 7.5); ctx.stroke();
-    }
+    const c = this.plusAt();
+    if (!c || c.x - 20 > this.W) return;
+    ctx.fillStyle = PAPER;
+    ctx.beginPath(); ctx.arc(c.x, c.y, 18, 0, 7); ctx.fill();
+    ctx.strokeStyle = ACCENT;
+    ctx.lineWidth = 2.25;
+    ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(c.x - 7, c.y); ctx.lineTo(c.x + 7, c.y); ctx.moveTo(c.x, c.y - 7); ctx.lineTo(c.x, c.y + 7); ctx.stroke();
   }
 
   private outline(l: PhotoLayer, color: string, width: number): void {
@@ -908,7 +907,7 @@ export class Stage {
       ctx.save();
       ctx.translate(c.x, c.y);
       ctx.rotate(l.rot);
-      for (const [color, width] of [['rgba(255,255,255,.9)', 4], [ACCENT, 2]] as const) {
+      for (const [color, width] of [[dark(0.55), 4], [ACCENT, 2]] as const) {
         ctx.strokeStyle = color;
         ctx.lineWidth = width;
         ctx.strokeRect(-w / 2 - 4, -h / 2 - 4, w + 8, h + 8);

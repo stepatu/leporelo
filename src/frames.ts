@@ -1,6 +1,6 @@
 /**
  * Rámečky k fotkám: okraje filmu, zvětšeniny z temné komory a papírové rámečky.
- * Všechno je kresba, žádné obrázky; označení na filmu je vlastní, ne podle skutečné značky.
+ * Všechno je kresba, žádné obrázky; na okraji filmu jsou jen čísla políček a citlivost.
  * Nepravidelnosti vycházejí z id fotky, takže editor i export kreslí totéž.
  */
 type Ctx = CanvasRenderingContext2D;
@@ -60,11 +60,11 @@ const inner = (p: Pane, r: number) => (ctx: Ctx): void => ctx.roundRect(p.x - p.
 
 /** Tečkové písmo, jaké exponuje fabrika na okraj filmu. */
 const DOTS: Record<string, string> = {
-  Š: '01111 10000 10000 01110 00001 00001 11110', V: '10001 10001 10001 10001 10001 01010 00100', E: '11111 10000 10000 11110 10000 10000 11111',
-  N: '10001 11001 10101 10101 10011 10001 10001', K: '10001 10010 10100 11000 10100 10010 10001', A: '01110 10001 10001 11111 10001 10001 10001',
+  A: '01110 10001 10001 11111 10001 10001 10001',
   0: '01110 10001 10001 10001 10001 10001 01110', 1: '00100 01100 00100 00100 00100 00100 01110', 5: '11111 10000 11110 00001 00001 10001 01110', 9: '01110 10001 10001 01111 00001 00001 01110', 2: '01110 10001 00001 00110 01000 10000 11111', 3: '11110 00001 00001 01110 00001 00001 11110',
   4: '00010 00110 01010 10010 11111 00010 00010', 6: '01110 10000 10000 11110 10001 10001 01110', 7: '11111 00001 00010 00100 01000 01000 01000', 8: '01110 10001 10001 01110 10001 10001 01110',
 };
+const dotsWidth = (text: string, h: number): number => ([...text].reduce((v, ch) => v + (DOTS[ch] ? 6 : 3.4), 0) * h) / 7;
 /** `h` je výška písma; vrací šířku. `turn` otočí text podél svislé strany. */
 function dots(ctx: Ctx, text: string, x: number, y: number, h: number, color: string, turn = 0): number {
   const s = h / 7;
@@ -74,7 +74,6 @@ function dots(ctx: Ctx, text: string, x: number, y: number, h: number, color: st
   ctx.fillStyle = color;
   let at = 0;
   for (const ch of text) {
-    if (ch === 'Š') for (const [i, j] of [[1, -2.4], [3, -2.4], [2, -1.5]]) ctx.fillRect(at + i * s, j * s - h / 2, s * 0.86, s * 0.86);
     if (DOTS[ch]) DOTS[ch].split(' ').forEach((row, j) => [...row].forEach((v, i) => { if (v === '1') ctx.fillRect(at + i * s, j * s - h / 2, s * 0.86, s * 0.86); }));
     at += (DOTS[ch] ? 6 : 3.4) * s;
   }
@@ -110,7 +109,7 @@ function spark(b: Brush, x: number, y: number, len: number, color: string): void
 export const FRAMES: FrameDef[] = [
   // ---------- film ----------
   { id: 'stredni', name: 'Středoformát', group: 'film', inset: () => ({ t: 0.019, r: 0.021, b: 0.024, l: 0.015 }), draw(b) {
-    const { ctx, w, h, u, p, rnd } = b, k = (h - p.h) / u / 0.043, c = 0.012 * u * k;
+    const { ctx, w, h, u, p, rnd, n } = b, k = (h - p.h) / u / 0.043, c = 0.012 * u * k;
     border(b, BLACK, (x) => trace(x, rough(-w / 2, -h / 2, w, h, 0.0052 * u * k, rnd, c)));
     const base = p.y + p.h / 2, deep = h / 2 - base, right = p.x + p.w / 2;
     // dvojitá linka vpravo a popisek na spodním okraji
@@ -123,9 +122,9 @@ export const FRAMES: FrameDef[] = [
     const size = deep * 0.62, y = base + deep * 0.52, tag = deep * 1.7;
     ctx.fillStyle = AMBER;
     ctx.beginPath(); ctx.roundRect(w / 2 - tag, base + deep * 0.2, tag - deep * 0.06, deep * 0.66, [0, deep * 0.3, deep * 0.3, 0]); ctx.fill();
-    const len = 9.4 * 6 * (size / 7);
-    dots(ctx, 'ŠVENK 160', w / 2 - tag - deep * 0.8 - len, y, size, AMBER);
-    dots(ctx, 'ŠVENK 160', -w * 0.37, y + deep * 0.28, size, 'rgba(244,122,28,.55)');
+    const mark = `160  ${n}A`, len = dotsWidth(mark, size);
+    dots(ctx, mark, w / 2 - tag - deep * 0.8 - len, y, size, AMBER);
+    dots(ctx, `${n}`, -w * 0.37, y + deep * 0.28, size, 'rgba(244,122,28,.55)');
     spark(b, w / 2 - tag - deep * 2.4 - len, y - deep * 0.1, deep * 4, '#EFF0B0');
     for (let i = 0; i < 16; i++) { ctx.fillStyle = ['#F2E14C', '#5CC8E8', '#E8622A', '#7BE07A', '#FFFFFF'][Math.floor(rnd() * 5)]; ctx.fillRect(-w * 0.2 + rnd() * w * 0.12, y + (rnd() - 0.3) * deep * 0.6, deep * 0.12, deep * 0.12); }
   } },
@@ -135,9 +134,9 @@ export const FRAMES: FrameDef[] = [
     // popisky jsou na kraji uříznuté, jako když se políčko vystřihne z pásu
     ctx.save();
     ctx.beginPath(); ctx.rect(-w / 2, -h / 2, w, h); ctx.clip();
-    dots(ctx, `${n} ŠVENK 160`, -w * 0.44, -h / 2 + top * 0.16, top * 0.8, '#D8571F');
+    dots(ctx, `${n}    160    ${n}A`, -w * 0.44, -h / 2 + top * 0.16, top * 0.8, '#D8571F');
     dots(ctx, `${n}`, -w * 0.38, h / 2 - low * 0.1, low * 1.1, '#E9E4D4');
-    dots(ctx, 'ŠVENK', -w * 0.1, h / 2 - low * 0.02, low * 1.1, 'rgba(233,228,212,.8)');
+    dots(ctx, `${n}A`, -w * 0.1, h / 2 - low * 0.02, low * 1.1, 'rgba(233,228,212,.8)');
     ctx.restore();
     ctx.fillStyle = '#C9763A';
     ctx.fillRect(w * 0.27, h / 2 - low * 0.62, w * 0.22, low * 0.3);
@@ -145,7 +144,7 @@ export const FRAMES: FrameDef[] = [
   { id: 'okraj', name: 'Okraj filmu', group: 'film', inset: (x) => sides(x, 0.056, 0.022), draw(b) {
     const { u, rnd, w, h } = b, k = ((b.wide ? b.h - b.p.h : b.w - b.p.w) / u) / 0.112;
     border(b, BLACK, (x) => trace(x, rough(-w / 2, -h / 2, w, h, 0.003 * u * k, rnd, 0.006 * u)));
-    edge(b, 'ŠVENK 400', -1, 0.08, 0.029 * u * k, 0.024 * u * k);
+    edge(b, '400', -1, 0.08, 0.029 * u * k, 0.024 * u * k);
     edge(b, '7', -1, 0.82, 0.029 * u * k, 0.03 * u * k);
     arrow(b, 1, 0.12, 0.029 * u * k, 0.022 * u * k);
     edge(b, '7A', 1, 0.16, 0.029 * u * k, 0.03 * u * k);
@@ -154,7 +153,7 @@ export const FRAMES: FrameDef[] = [
   { id: 'tenky', name: 'Tenký negativ', group: 'film', inset: () => ({ t: 0.017, r: 0.017, b: 0.04, l: 0.017 }), draw(b) {
     const { ctx, h, u, p, n } = b, k = (h - p.h) / u / 0.057, deep = h / 2 - (p.y + p.h / 2), y = h / 2 - deep / 2, s = 0.0145 * u * k;
     border(b, '#0D0C0D', box(b, 0.012 * u), inner(p, 0.016 * u));
-    dots(ctx, 'ŠVENK 160', p.x - p.w / 2 + 0.012 * u, y, s, 'rgba(255,170,96,.92)');
+    dots(ctx, '160', p.x - p.w / 2 + 0.012 * u, y, s, 'rgba(255,170,96,.92)');
     dots(ctx, `${n}`, 0, y, s, 'rgba(255,170,96,.92)');
     dots(ctx, `${n}A`, p.x + p.w / 2 - 0.066 * u * k, y, s, 'rgba(255,170,96,.92)');
   } },
@@ -193,11 +192,11 @@ export const FRAMES: FrameDef[] = [
     ctx.fillStyle = 'rgba(236,230,220,.72)';
     ctx.font = `600 ${s}px "Svenk Grotesk", sans-serif`;
     ctx.textBaseline = 'middle';
-    ctx.textAlign = 'left'; ctx.fillText('ŠVENK', -w / 2 + 0.04 * u, h / 2 - 0.05 * u * k);
+    ctx.textAlign = 'left'; ctx.fillText(`${n}A`, -w / 2 + 0.04 * u, h / 2 - 0.05 * u * k);
     ctx.textAlign = 'right'; ctx.fillText(`ZÁBĚR ${n}`, w / 2 - 0.04 * u, h / 2 - 0.05 * u * k);
   } },
   { id: 'plochy', name: 'Plochý film', group: 'film', inset: () => even(0.036), draw(b) {
-    const { ctx, w, h, u, p } = b, k = (h - p.h) / u / 0.072, n = 0.02 * u * k;
+    const { ctx, w, h, u, p, n: nr } = b, k = (h - p.h) / u / 0.072, n = 0.02 * u * k;
     border(b, BLACK, (x) => {
       // zářezy v rohu, podle kterých se film pozná potmě
       const cut = (cx: number) => { x.lineTo(cx - n * 0.7, -h / 2); x.lineTo(cx - n * 0.35, -h / 2 + n * 0.8); x.lineTo(cx + n * 0.35, -h / 2 + n * 0.8); x.lineTo(cx + n * 0.7, -h / 2); };
@@ -205,7 +204,7 @@ export const FRAMES: FrameDef[] = [
       for (const q of [6.4, 4.2, 2.6]) cut(w / 2 - n * q);
       x.lineTo(w / 2, -h / 2); x.lineTo(w / 2, h / 2); x.lineTo(-w / 2, h / 2); x.closePath();
     }, (x) => x.roundRect(p.x - p.w / 2 + 0.6, p.y - p.h / 2 + 0.6, p.w - 1.2, p.h - 1.2, 0.006 * u));
-    dots(ctx, 'ŠVENK 4', -w / 2 + n * 1.4, h / 2 - 0.018 * u * k, 0.014 * u * k, 'rgba(244,122,28,.8)');
+    dots(ctx, `4  ${nr}`, -w / 2 + n * 1.4, h / 2 - 0.018 * u * k, 0.014 * u * k, 'rgba(244,122,28,.8)');
   } },
   { id: 'archiv', name: 'Archivní arch', group: 'film', inset: (x) => (x ? { t: 0.1, b: 0.1, l: 0.035, r: 0.035 } : { t: 0.035, b: 0.035, l: 0.086, r: 0.081 }), draw(b) {
     const { ctx, w, h, u, p, n } = b, k = ((b.wide ? h - p.h : w - p.w) / u) / (b.wide ? 0.2 : 0.167), s = 0.036 * u * k;
@@ -218,7 +217,6 @@ export const FRAMES: FrameDef[] = [
     ctx.font = `600 ${s}px "Svenk Grotesk", sans-serif`;
     ctx.textBaseline = 'middle';
     const put = (t: string, x: number, y: number) => { ctx.save(); ctx.translate(x, y); ctx.rotate(Math.PI / 2); ctx.textAlign = 'left'; ctx.fillText(t, 0, 0); ctx.restore(); };
-    put('ŠVENK', W / 2 - side, -H * 0.42);
     put(String(n), -W / 2 + side, -H * 0.38);
     put(`${n}A`, -W / 2 + side, H * 0.31);
     ctx.strokeStyle = 'rgba(214,210,202,.86)';

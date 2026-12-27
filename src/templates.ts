@@ -76,10 +76,10 @@ function wedding(): Doc {
   return doc;
 }
 
-/** Tři políčka filmu přes sebe na zrnité fotce v pozadí. */
+/** Tři políčka filmu přes sebe na zrnité fotce v pozadí; text je pod jménem profilu, které Story kreslí nahoře. */
 function clicks(): Doc {
   const doc: Doc = { ...emptyDoc('9:16', 1), kind: 'story', bg: '#B99A62' }, film = { flt: undefined, adj: { gr: 0.3, grs: 0.1 } };
-  const t = text(doc, 'pár cvaků při focení', 0, 126, { font: 'kniha', size: 57, color: '#14130F' });
+  const t = text(doc, 'pár cvaků při focení', 0, 322, { font: 'kniha', size: 57, color: '#14130F' });
   return { ...doc, layers: [
     slot(540, 960, 1080, 1920, { flt: undefined, adj: { gr: 0.75, grs: 0.5 }, tint: '#C9AE7C' }),
     ...([[295, 393, 486, 655, -0.003, '#A9B7A2'], [423, 951, 457, 611, -0.009, '#9DB2BC'], [275, 1547, 482, 650, -0.002, '#B3AF94']] as const)

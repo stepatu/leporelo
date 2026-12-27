@@ -34,7 +34,12 @@ export async function analog(browser, base, device, check) {
   const v = await view(d, 0), c = v.at(photos(d)[0].x, photos(d)[0].y);
   await T.tap(c.x, c.y);
   await page.waitForTimeout(350);
+  // kolik bodů na plátně má barvu výběru
+  const marked = () => page.evaluate(() => { const c = document.querySelector('.stage'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] === 201 && d[i + 1] === 186 && d[i + 2] === 236) n++; return n; });
+  const framed = await marked();
   await tool('Rámečky');
+  await page.waitForTimeout(200);
+  check('při výběru rámečku nezakrývá fotku obrys výběru', framed > 800 && (await marked()) < framed / 4, `${framed} → ${await marked()}`);
   check('skupiny rámečků', (await page.locator('.tabs .tab').allTextContents()).slice(0, 4).join() === 'Film,Okraje,Papír a instant,Šířka');
   const names = [];
   for (const g of ['Film', 'Okraje', 'Papír a instant']) { await page.locator('.tab', { hasText: g }).first().click(); names.push(...(await page.locator('.frame-chip').allTextContents()).slice(1)); }
@@ -45,6 +50,16 @@ export async function analog(browser, base, device, check) {
   d = await doc();
   check('rámeček a jeho šířka se uloží', photos(d)[0].frm.id === 'instant-mini' && photos(d)[0].frm.k === 1.5);
   await tool('Hotovo');
+
+  // --- další snímek přidá jen samotné plus ---
+  const side = v.at(1080, 720);
+  await T.tap(side.x + 24, side.y - 120);
+  await page.waitForTimeout(450);
+  check('místo vedle plus nic nedělá', await page.locator('dialog[open]').count() === 0);
+  await T.tap(side.x + 24, side.y);
+  await page.waitForTimeout(450);
+  check('plus otevře nový snímek', (await page.locator('dialog[open] h2').textContent()) === 'Nový snímek');
+  await page.keyboard.press('Escape');
 
   // --- rozvržení s okrajem ---
   await tool('Rozvržení');

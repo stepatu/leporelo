@@ -60,10 +60,11 @@ export async function video(browser, base, device, fixture, check, { keep } = {}
   await snap();
   await page.getByLabel('Zvuk', { exact: true }).click();
   await page.waitForTimeout(300);
-  // ve vteřinové smyčce může jedna dvojice trefit stejný záběr
-  for (let i = 0; i < 3; i++) { await snap(); await page.waitForTimeout(130); }
-  ok('v náhledu běží a jde zapnout zvuk', shots.size >= 3
-    && await page.evaluate(() => [...document.querySelectorAll('.players video')].some((e) => !e.muted && !e.paused)));
+  // video se opakuje po vteřině, takže pravidelný odstup by mohl trefovat pořád stejné záběry
+  const heard = () => page.evaluate(() => [...document.querySelectorAll('.players video')].map((e) => ({ t: +e.currentTime.toFixed(2), paused: e.paused, muted: e.muted, ready: e.readyState })));
+  const seen = [];
+  for (const ms of [70, 190, 310, 130]) { await snap(); seen.push(...await heard()); await page.waitForTimeout(ms); }
+  ok('v náhledu běží a jde zapnout zvuk', shots.size >= 2 && seen.some((v) => !v.muted && !v.paused) && new Set(seen.map((v) => v.t)).size >= 2, `${shots.size} různé záběry z 5, časy ${seen.map((v) => v.t).join(' ')}${seen.every((v) => v.muted) ? ', bez zvuku' : ''}`);
   await page.getByLabel('Zavřít náhled').click();
 
   // --- export: snímek s videem je MP4, ostatní JPG ---

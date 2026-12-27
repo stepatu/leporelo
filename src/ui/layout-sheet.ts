@@ -3,7 +3,7 @@ import { catalog, framePhotos, gridAt, layoutFrame, leaves, MAX_CELLS, measure, 
 import { frameH, FRAME_W, MAX_FRAMES, plural, type Ratio, type Tree } from '../model';
 import { insertFrame } from '../ops';
 import { edgeId, edgeOf, EDGES, withCaption, type Edge, type EdgeId } from '../edges';
-import { ink, SHADES } from '../theme';
+import { ink, PAPER, SHADES } from '../theme';
 import { h, icon, segmented, sheet, toast } from './dom';
 
 /** Obrázek rozvržení ve skutečném poměru stran snímku. */
@@ -11,7 +11,7 @@ export function layoutPic(src: string | null, ratio: Ratio, w: number, edge?: Ed
   const ht = Math.round((w * frameH(ratio)) / FRAME_W), c = h('canvas', { width: w * 3, height: ht * 3, style: `width:${w}px;height:${ht}px` });
   const x = c.getContext('2d')!;
   x.scale(3, 3);
-  x.fillStyle = '#FFFFFF';
+  x.fillStyle = PAPER;
   x.fillRect(0, 0, w, ht);
   if (!src) return c;
   const q = w / FRAME_W, small = { tree: parse(src), gap: Math.max(2.5, (edge?.gap ?? 0) * q), margin: (edge?.margin ?? 0) * q, pad: edge?.pad && { x: edge.pad.x * q, t: edge.pad.t * q, b: edge.pad.b * q } };
