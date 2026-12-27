@@ -30,8 +30,9 @@ export async function reel(page, base, fixture, check) {
       v.muted = true; v.src = URL.createObjectURL(blob);
       await new Promise((f, e) => { v.onloadeddata = f; v.onerror = () => e(new Error(v.error.message)); });
       const p = document.createElement('canvas'), shots = [];
-      p.width = v.videoWidth / 4; p.height = v.videoHeight / 4;
+      p.width = 180; p.height = Math.round((180 * v.videoHeight) / v.videoWidth);
       const px = p.getContext('2d', { willReadFrequently: true });
+      px.imageSmoothingQuality = 'high'; // jinak by otočený obraz po zmenšení vyšel jinak
       for (const t of times) {
         v.currentTime = t;
         await new Promise((f) => { v.onseeked = f; });
@@ -72,10 +73,14 @@ export async function reel(page, base, fixture, check) {
     let reduced = 0;
     try { const f = await renderFrames({ ...tall, frames: 2 }, 'x', 1080, (i, p, v, w) => { if (w) reduced = w; }, signal); out.retry = { types: f.map((q) => q.type), w: (await look(f[1], [0.1])).w, reduced }; }
     catch (e) { out.retry = { error: String(e) }; } finally { VideoEncoder.prototype.encode = real; }
+    out.weak = [localStorage.getItem('svenk-uspora'), localStorage.getItem('svenk-export-bezi')];
+    localStorage.clear();
 
     // --- pracovní kopie ---
-    const src = await videoBlob(clip.id), light = await makeLight(src, clip.w, clip.h, signal), L = await look(light, [0.5]), O = await look(src, [0.5]);
-    out.light = { easy: await weigh(src, 1920), heavy: await weigh(src, 200), size: [L.w, L.h], want: [O.w, O.h], dur: L.dur, diff: diff(L.shots[0].all, O.shots[0].all) };
+    const src = await videoBlob(clip.id), light = await makeLight(src, clip.w, clip.h, signal), L = await look(light, [0.516, 1.016]), O = await look(src, [0]);
+    // střih začíná v 0,4 s; klip nemá uvedené barevné schéma, proto se porovnává s exportem a ne s přehrávačem
+    const E = await look(full, [0.116, 0.616]);
+    out.light = { easy: await weigh(src, 1920), heavy: await weigh(src, 200), size: [L.w, L.h], want: [O.w, O.h], dur: L.dur, diff: Math.max(...L.shots.map((s, i) => diff(s.all, E.shots[i].all))) };
     for (let i = 0; i < 50 && !(await getAsset(clip.id))?.video; i++) await new Promise((f) => setTimeout(f, 50));
     await putLight(clip.id, light);
     const rec = await getAsset(clip.id);
@@ -118,6 +123,7 @@ export async function reel(page, base, fixture, check) {
   ok('Reel z jiného formátu je taky 9:16', r.wide.w === 720 && r.wide.h === 1280);
   ok('úsporný režim dá stejné video', r.lean.a.slice(0, 2).join() === r.lean.b.slice(0, 2).join() && Math.abs(r.lean.a[2] - r.lean.b[2]) < 0.05 && Math.max(...r.lean.diff) < 5, `rozdíl ${r.lean.diff.map((d) => d.toFixed(1))}, jiné záběry ${r.lean.other.toFixed(1)}`);
   ok('po selhání kodéru se export zopakuje a doběhne', r.retry.types?.join() === 'image/jpeg,video/mp4' && r.retry.w === 1080 && r.retry.reduced === 1080, JSON.stringify(r.retry));
+  ok('slabší telefon si appka pamatuje', r.weak[0] === '1' && r.weak[1] === null);
   ok('pracovní kopie: jen pro náročná videa, drží rozměr a otočení', r.light.easy === null && !!r.light.heavy && r.light.size.join() === r.light.want.join() && r.light.diff < 5, `${r.light.size.join('×')}, rozdíl ${r.light.diff.toFixed(1)}`);
   ok('kopie se uloží vedle originálu', r.stored.video && r.stored.light && r.stored.full);
   ok('export z pracovní kopie dá stejné záběry', Math.max(...r.viaLight) < 5, r.viaLight.map((d) => d.toFixed(1)).join());

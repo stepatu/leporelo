@@ -75,6 +75,28 @@ export async function makeLight(blob: Blob, w: number, h: number, signal: AbortS
   } finally { input.dispose(); }
 }
 
+/**
+ * Barvy umí spočítat grafický čip i procesor se stejným výsledkem. Který je rychlejší, záleží
+ * na telefonu, a tak se na začátku exportu změří osm obrázků tak a osm tak. Měří se celý
+ * obrázek včetně kódování, protože čip svou práci dokončuje až při něm.
+ */
+class Pace {
+  private static best: 'gpu' | 'cpu' | null = null;
+  private n = 0;
+  private spent = { gpu: 0, cpu: 0 };
+  private last = 0;
+  get way(): 'gpu' | 'cpu' { return Pace.best ?? (this.n < 11 ? 'gpu' : 'cpu'); }
+  /** Volá se po každém hotovém obrázku. */
+  step(): void {
+    const now = performance.now(), { n } = this;
+    // první tři obrázky každého kola jsou rozjezd
+    if (!Pace.best && n % 11 >= 3) this.spent[this.way] += now - this.last;
+    this.last = now;
+    this.n++;
+    if (!Pace.best && this.n === 22) Pace.best = this.spent.gpu <= this.spent.cpu ? 'gpu' : 'cpu';
+  }
+}
+
 /** Otevřený zdroj jednoho videa: podle času vydává obrázky, kratší video se opakuje. */
 class Reel {
   private frames: AsyncGenerator<VideoSample | null> | null = null;
@@ -84,6 +106,7 @@ class Reel {
   private gpu: Tinter | null = null;
   private dev: Dev | undefined;
   private done: Pic = null;
+  pace: Pace | null = null;
   readonly len: number;
   private constructor(
     readonly layer: VideoLayer, private input: Input, private sink: VideoSampleSink,
@@ -149,7 +172,7 @@ class Reel {
     this.pre.ctx.imageSmoothingQuality = 'high';
     s.draw(this.pre.ctx, 0, 0, size.w, size.h);
     if (blur) return (this.dev = develop(this.pre.canvas, l.iw, l.ih, l, this.dev)).canvas;
-    const c = this.gpu?.tint(this.pre.canvas, size.w, size.h, l, lookKey(l));
+    const c = this.pace?.way !== 'cpu' && this.gpu?.tint(this.pre.canvas, size.w, size.h, l, lookKey(l));
     if (c) return c;
     const d = this.pre.ctx.getImageData(0, 0, size.w, size.h);
     applyLook(d.data, d.data, l);
@@ -259,6 +282,11 @@ class Scene {
     }
     ctx.setTransform(1, 0, 0, 1, 0, 0);
   }
+  /** Je co měřit? Jen u videí s filtrem nebo úpravou barev. */
+  measure(p: Pace): boolean {
+    for (const r of this.reels) r.pace = p;
+    return this.reels.some((r) => !r.layer.adj?.blur && needsPixels(r.layer));
+  }
   get loud(): Reel | undefined { return this.reels.find((r) => r.layer.video.audio && !r.layer.video.mute); }
   async close(): Promise<void> {
     for (const r of this.reels) await r.close();
@@ -293,11 +321,13 @@ export async function renderClip(doc: Doc, i: number, want: Out, photos: FullLoa
     const loud = scene.loud, track = loud && await loud.audio();
     const sound = loud && track ? await addSound(output, loud, track, scene.length) : null;
     await output.start();
+    const pace = new Pace(), tinted = scene.measure(pace);
     const pictures = async () => {
       for (let n = 0; n < total; n++) {
         signal.throwIfAborted();
         await scene.draw(ctx, n / fps, 1 / fps);
         await video.add(n / fps, 1 / fps);
+        if (tinted) pace.step();
         if (n % 5 === 0) onProgress(n / total);
       }
       video.close();
@@ -373,6 +403,7 @@ export async function renderReel(doc: Doc, r: ReelOptions, photos: FullLoader, o
     const video = new CanvasSource(canvas, { codec, bitrate: Math.round(rateOf(R, FPS) * grainy(doc)), keyFrameInterval: 1 });
     output.addVideoTrack(video, { frameRate: FPS });
 
+    const pace = new Pace();
     // zvuk: převede se do jedné stopy; když to telefon neumí, zůstane aspoň zvuk prvního videa
     for (let i = 0; i < doc.frames; i++) {
       const l = frameLayers(doc, i).filter(isVideo).find((x) => x.video.audio && !x.video.mute), reel = l && await Reel.open(l, 0.1, signal);
@@ -395,7 +426,7 @@ export async function renderReel(doc: Doc, r: ReelOptions, photos: FullLoader, o
 
     const scene = async (i: number) => {
       let s = live.get(i);
-      if (!s) { s = await Scene.open(doc, i, o, photos, signal, lean, r.sec); live.set(i, s); }
+      if (!s) { s = await Scene.open(doc, i, o, photos, signal, lean, r.sec); live.set(i, s); s.measure(pace); }
       return s;
     };
     const pictures = async () => {

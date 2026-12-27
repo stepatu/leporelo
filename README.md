@@ -8,6 +8,9 @@ Běží celá v telefonu: žádný server, žádné přihlášení, funguje i of
 
 - **fotky i videa v jednom rozvržení:** 1–16 záběrů v 87 rozvrženích, nebo automaticky podle poměru stran; mezery, okraj, rohy
 - **video:** střih, zvuk, stejné úpravy a efekty jako u fotky; snímek s videem se uloží jako MP4, ostatní jako JPG
+- **Reel:** všechny snímky za sebou v jednom videu 9:16, přechod švenkem, prolnutím nebo střihem
+- **text:** píše se přímo na snímku, 25 písem v pěti skupinách, podklad a stín
+- **náhled Story a Reelu** ukazuje, kde obraz zakryje ovládání Instagramu
 - **stránky:** 1–20 snímků, přidat vlevo i vpravo, duplikovat, přesunout, smazat
 - **formáty:** 3:4, 9:16, 4:5 a 1:1, na výšku i na šířku
 - **filtry s intenzitou:** filmové (35 mm, Zlatý, Portrét, Chrom, Negativ, Noc 800, Analog, Vintage…), čisté a černobílé
@@ -35,6 +38,7 @@ npm run dev          # místní server
 npm test             # jednotkové testy
 npm run build        # kontrola typů a sestavení do dist/
 npm run e2e          # průchod sestavenou appkou v Chromiu (nejdřív build); s CHROME=cesta i video v H.264
+                     # jen část: npm run e2e -- core editing layouts vp9 h264 reel
 npm run e2e:webkit   # volitelně totéž jádro ve WebKitu, viz hlavička souboru
 npm run icons        # znovu vyrobí ikony
 ```
@@ -77,6 +81,8 @@ nebo novější.
 
 **Video.** Skládá se v telefonu, potřebuje iOS 16.4 (převod jiného zvuku než AAC iOS 26). Jeden klip má nejvýš
 60 sekund, delší Instagram v carouselu nevezme. Zvuk má na snímku jedno video.
+Z náročných záznamů (4K, 60 fps, HDR) si appka na pozadí vyrobí kopii ve Full HD (`src/light.ts`): přehrává se
+plynule a export z ní čte, kdykoli na snímek stačí. Když skládání selže, zopakuje se úsporněji.
 
 **Kde jsou data.** Projekty i fotky jsou jen v úložišti appky v telefonu. Smazáním
 ikony z plochy se smažou taky.

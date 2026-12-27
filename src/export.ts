@@ -110,15 +110,30 @@ export function timeline(lengths: number[], cut: Cut): { starts: number[]; total
  * Když se skládání videa nepovede (nejčastěji telefonu dojde paměť), zkusí se to znovu úsporněji:
  * videa se nejdřív jedno po druhém zmenší a pak se skládá z malých souborů.
  */
+const WEAK = 'svenk-uspora', BUSY = 'svenk-export-bezi';
+const note = (k: string, on: boolean): void => { try { if (on) localStorage.setItem(k, '1'); else localStorage.removeItem(k); } catch { /* jen pohodlí */ } };
+const noted = (k: string): boolean => { try { return !!localStorage.getItem(k); } catch { return false; } };
+/** iOS stránku bez paměti rovnou zabije. Značka pak zůstane a příště se začne úsporně. */
+if (typeof window !== 'undefined') {
+  if (noted(BUSY)) { note(BUSY, false); note(WEAK, true); }
+  window.addEventListener('pagehide', () => note(BUSY, false));
+}
+
 async function sparing<T>(width: number, signal: AbortSignal, onRetry: (width: number) => void, job: (width: number, lean: boolean) => Promise<T>): Promise<{ out: T; width: number }> {
-  const tries: [number, boolean][] = [[width, false], [Math.min(width, FRAME_W), true], [720, true]];
+  const small = Math.min(width, FRAME_W), tries: [number, boolean][] = [...(noted(WEAK) ? [] : [[width, false] as [number, boolean]]), [small, true], [Math.min(small, 720), true]];
   for (let n = 0; ; n++) {
-    try { return { out: await job(...tries[n]), width: tries[n][0] }; } catch (e) {
+    note(BUSY, true);
+    try {
+      const out = await job(...tries[n]);
+      if (n) note(WEAK, true);
+      if (tries[n][0] < width) onRetry(tries[n][0]);
+      return { out, width: tries[n][0] };
+    } catch (e) {
       if (signal.aborted || n === tries.length - 1 || e instanceof Notice || (e instanceof PhotoError && e.step === 'čtení')) throw e;
       console.warn('Export se opakuje úsporněji', e);
       onRetry(tries[n + 1][0]);
       await new Promise((ok) => setTimeout(ok, 400)); // ať stihne prohlížeč uvolnit paměť
-    }
+    } finally { note(BUSY, false); }
   }
 }
 

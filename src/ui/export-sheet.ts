@@ -16,7 +16,7 @@ const lastSize = (): number => {
  */
 export function exportSheet(doc: Doc, name: string, onReel: (r: { sec: number; cut: Cut }) => void, busy: (on: boolean) => void): void {
   let mode: 'frames' | 'reel' = doc.kind === 'reel' ? 'reel' : 'frames', reel = doc.reel ?? REEL_DEFAULT;
-  let stop = new AbortController();
+  let stop = new AbortController(), began = 0;
   const urls: string[] = [];
   const drop = () => { urls.splice(0).forEach((u) => URL.revokeObjectURL(u)); };
   const body = h('div', { class: 'export' });
@@ -51,7 +51,7 @@ export function exportSheet(doc: Doc, name: string, onReel: (r: { sec: number; c
       more.disabled = reel.sec >= 10;
       const total = Math.round(timeline(reelLengths(doc, reel.sec), reel.cut).total), long = `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
       lead.textContent = r
-        ? `${framesLabel(doc.frames)} za sebou v\u00a0jednom videu 9:16, délka ${long}${clips ? '. Videa si nechají svou délku' : ''}${total > 180 ? '. Reel přes 3\u00a0minuty Instagram málo ukazuje' : ''}`
+        ? `${framesLabel(doc.frames)}${doc.frames > 1 ? ' za sebou' : ''} v\u00a0jednom videu 9:16, délka ${long}${clips ? '. Videa si nechají svou délku' : ''}${total > 180 ? '. Reel přes 3\u00a0minuty Instagram málo ukazuje' : ''}`
         : `${framesLabel(doc.frames)}${clips ? `, z\u00a0toho ${plural(clips, 'video', 'videa', 'videí')}` : ''}`;
     };
     mark();
@@ -83,6 +83,7 @@ export function exportSheet(doc: Doc, name: string, onReel: (r: { sec: number; c
   }
   function runReel(width: number): void {
     stop = new AbortController();
+    began = performance.now();
     const { signal } = stop, { text, meter, hint } = progress('Připravuji Reel');
     busy(true);
     dropPlayers();
@@ -95,6 +96,7 @@ export function exportSheet(doc: Doc, name: string, onReel: (r: { sec: number; c
 
   function run(width: number): void {
     stop = new AbortController();
+    began = performance.now();
     const { signal } = stop, { text, meter, hint } = progress('Připravuji snímky');
     hint.hidden = !clips;
     let least = width;
@@ -139,7 +141,7 @@ export function exportSheet(doc: Doc, name: string, onReel: (r: { sec: number; c
       },
     }, icon('save'), 'Uložit do Fotek nebo sdílet');
     body.replaceChildren(...[
-      h('p', { class: 'lead size-line' }, `${o.w} × ${o.h} px, ${mb.toLocaleString('cs-CZ', { maximumFractionDigits: 1 })} MB`,
+      h('p', { class: 'lead size-line' }, `${o.w} × ${o.h} px, ${mb.toLocaleString('cs-CZ', { maximumFractionDigits: 1 })} MB${clips || one ? `, hotovo za ${Math.max(1, Math.round((performance.now() - began) / 1000))}\u00a0s` : ''}`,
         h('button', { type: 'button', class: 'link', onclick: choose }, 'Změnit nastavení')),
       thumbs,
       empty ? h('p', { class: 'note' }, `${plural(empty, 'prázdný rámeček', 'prázdné rámečky', 'prázdných rámečků')} ve výsledku neuvidíš, zůstane po nich pozadí.`) : null,
