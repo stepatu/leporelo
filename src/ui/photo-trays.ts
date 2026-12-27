@@ -223,13 +223,15 @@ export function frameTray(get: () => PhotoLayer, set: (c: Partial<PhotoLayer>) =
       /** Nové datum je čas vyfocení; bez něj dnešek a upozornění. */
       const first = (): string => {
         const { date } = get();
-        if (date) return date.includes('T') ? date : `${date}T${(own ?? now()).slice(11)}`;
+        // datum bez času je z doby, kdy appka dávala dnešek; čas k němu patří jen spolu se dnem vyfocení
+        if (date) return date.includes('T') ? date : own ?? `${date}T${now().slice(11)}`;
         if (known && !own) toast('Tahle fotka v\u00a0sobě čas vyfocení nemá, nastav ho v\u00a0kalendáři.', { ms: 6000, brief: true });
         return own ?? now();
       };
       const off = h('button', { type: 'button', class: 'date-chip', onclick: () => put({ date: undefined, clock: undefined }) }, 'Bez');
       const chips = DATE_STYLES.map((dateAs) => h('button', { type: 'button', class: 'date-chip date-lit', onclick: () => put({ date: first(), dateAs }) }));
       const clock = h('button', { type: 'button', class: 'date-chip date-lit date-clock', aria: { label: 'Čas vyfocení' }, onclick: () => put({ date: first(), dateAs: get().dateAs ?? 'dmr', clock: !get().clock || undefined }) });
+      const back = h('button', { type: 'button', class: 'date-chip', onclick: () => put({ date: own }) }, 'Podle fotky');
       const day = h('input', { type: 'datetime-local', aria: { label: 'Datum a čas na fotce' }, onchange: () => { if (day.value) put({ date: day.value.slice(0, 16), dateAs: get().dateAs ?? 'dmr' }); } });
       const sync = () => {
         const { date, dateAs = 'dmr', clock: on } = get() ?? {}, d = date ?? own ?? now(), time = d.slice(11) || (own ?? now()).slice(11);
@@ -238,10 +240,12 @@ export function frameTray(get: () => PhotoLayer, set: (c: Partial<PhotoLayer>) =
         clock.textContent = time;
         clock.setAttribute('aria-pressed', String(!!date && !!on));
         day.value = `${d.slice(0, 10)}T${time}`;
+        // návrat k času vyfocení, jen když je na fotce něco jiného
+        back.hidden = !date || !own || (date.includes('T') ? date === own : date === own.slice(0, 10));
       };
       const { asset } = get();
       if (asset) void takenOf(asset).then((t) => { own = t; known = true; sync(); }, () => undefined);
-      return { el: h('div', { class: 'panel-row' }, off, h('label', { class: 'date-pick' }, icon('calendar', 22), day), clock, ...chips), sync };
+      return { el: h('div', { class: 'panel-row' }, off, h('label', { class: 'date-pick' }, icon('calendar', 22), day), back, clock, ...chips), sync };
     } },
     { id: 'sirka', label: 'Šířka', body: () => slider({ label: 'Šířka rámečku', min: 0.4, max: 2, step: 0.05, zero: 1, fmt: (v) => `${Math.round(v * 100)}\u00a0%`, commit, get: () => get()?.frm?.k ?? 1, set: (k) => { const f = get()?.frm; if (f) set({ frm: { ...f, k } }); } }) },
   ], FRAMES.find((f) => f.id === get().frm?.id)?.group ?? memo.start, memo.onTab, [{ label: 'Použít na všechny fotky', run: toAll }]);

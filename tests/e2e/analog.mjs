@@ -54,6 +54,14 @@ export async function analog(browser, base, device, check) {
   await page.locator('.date-lit:not(.date-clock)').first().click();
   await page.waitForTimeout(250);
   check('datum se předvyplní podle času vyfocení', photos(await doc())[0].date === '2026-05-23T14:07');
+  // iPhone kreslí pole s datem širší než ikonu; vedlejší tlačítko musí zůstat klepnutelné
+  check('kalendář nepřekrývá tlačítko s časem', await page.evaluate(() => {
+    const pole = document.querySelector('.date-pick input'), c = document.querySelector('.date-clock').getBoundingClientRect();
+    pole.style.cssText = 'min-width:260px;max-width:none;width:260px';
+    const hit = document.elementFromPoint(c.x + c.width / 2, c.y + c.height / 2)?.className ?? '';
+    pole.style.cssText = '';
+    return hit.includes('date-clock');
+  }));
   await page.getByLabel('Čas vyfocení').click();
   await page.waitForTimeout(200);
   check('jde ukázat i čas', photos(await doc())[0].clock === true && (await page.getByLabel('Čas vyfocení').textContent()) === '14:07');
@@ -61,6 +69,11 @@ export async function analog(browser, base, device, check) {
   await page.waitForTimeout(150);
   d = await doc();
   check('datum jde přidat k rámečku a vybrat den', photos(d)[0].date === '2026-05-24T18:30' && photos(d)[0].dateAs === 'dmr' && photos(d)[0].frm.id === 'instant-mini');
+  await page.locator('.date-chip', { hasText: 'Podle fotky' }).click();
+  await page.waitForTimeout(150);
+  check('jde se vrátit k času vyfocení', photos(await doc())[0].date === '2026-05-23T14:07' && await page.locator('.date-chip', { hasText: 'Podle fotky' }).isHidden());
+  await page.getByLabel('Datum a čas na fotce').fill('2026-05-24T18:30');
+  await page.waitForTimeout(120);
   check('datum nabízí dvě podoby s vybraným dnem', (await page.locator('.date-lit:not(.date-clock)').allTextContents()).join('|') === "24 05 '26|24 05 2026");
   await page.locator('.date-lit:not(.date-clock)').nth(1).click();
   await page.waitForTimeout(120);
