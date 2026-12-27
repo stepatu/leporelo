@@ -4,6 +4,7 @@ import { loadFonts } from '../fonts';
 import { layoutFrame, setGrid } from '../grid';
 import { emptyDoc, frameH, framesLabel, FRAME_W, uid, plural, type Doc, type Project, type Ratio } from '../model';
 import { collectGarbage, deleteProject, listProjects, persist, putProject, type ProjectRec } from '../store';
+import { backupSheet } from './backup-sheet';
 import { confirmSheet, h, icon, iconButton, sheet, toast, segmented } from './dom';
 import { formatPicker } from './format-picker';
 import { coverFromStore } from '../cover';
@@ -54,7 +55,7 @@ export async function renderHome(root: HTMLElement, open: (id: string) => void):
     const all = await listProjects();
     mine = all.filter((p) => p.tpl);
     projects = all.filter((p) => !p.tpl).sort((a, b) => (a.order ?? -1) - (b.order ?? -1));
-    const kids: Node[] = [wordmark(), h('div', { class: 'home-tabs' }, tabs.el)];
+    const kids: Node[] = [h('div', { class: 'home-top' }, wordmark(), h('button', { type: 'button', class: 'link', onclick: () => backupSheet([...projects, ...mine], refresh) }, 'Záloha')), h('div', { class: 'home-tabs' }, tabs.el)];
     if (isIOS && !isStandalone()) kids.push(installHint());
     if (folder === 'sablony') kids.push(templateFolder(mine, projects.length, open, refresh));
     else if (projects.length) {
@@ -147,7 +148,8 @@ function projectMenu(p: ProjectRec, refresh: () => Promise<void>): void {
       h('button', {
         type: 'button',
         onclick: () => void done(saveTemplate(p.name, p.doc)).then(() => toast('Uloženo mezi šablony')),
-      }, icon('save'), 'Uložit jako šablonu'),
+      }, icon('layers'), 'Uložit jako šablonu'),
+      h('button', { type: 'button', onclick: () => { s.close(); backupSheet([p], refresh, p); } }, icon('save'), 'Zálohovat do souboru'),
       h('button', {
         type: 'button', class: 'danger',
         onclick: async () => {

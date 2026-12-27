@@ -91,6 +91,7 @@ Z náročných záznamů (4K, 60 fps, HDR) si appka na pozadí vyrobí kopii ve 
 plynule a export z ní čte, kdykoli na snímek stačí. Když skládání selže, zopakuje se úsporněji.
 
 **Kde jsou data.** Projekty i fotky jsou jen v úložišti appky v telefonu. Smazáním
-ikony z plochy se smažou taky.
+ikony z plochy se smažou taky, proto má úvodní obrazovka zálohu do souboru
+(`src/backup.ts`): obyčejný ZIP s fotkami, videi a `svenk.json`, velké zálohy po částech.
 
 Písma jsou pod licencí SIL OFL, Mediabunny pod MPL 2.0, viz `public/licence-pisem.txt`.

@@ -125,4 +125,15 @@ export async function core(page, base, check) {
     return out;
   });
   check('šablony mají tolik snímků a fotek, kolik slibují', !wrong.length, wrong.join('; '));
+
+  // velká záloha se dělí na části, každá drží celé projekty a společná fotka se počítá jednou
+  const parts = await page.evaluate(async () => {
+    const { planBackup } = await import('/src/backup.ts'), { putAsset } = await import('/src/store.ts');
+    const bytes = (n) => new ArrayBuffer(n);
+    for (const id of ['x1', 'x2', 'x3']) await putAsset({ id, w: 1, h: 1, created: 0, type: 'image/jpeg', full: bytes(900), prevType: 'image/jpeg', prev: bytes(100) });
+    const p = (id, ...assets) => ({ id, name: id, created: 0, updated: 0, doc: { ratio: '3:4', frames: 1, bg: '#fff', grids: [], layers: assets.map((asset) => ({ type: 'photo', asset })) } });
+    const cut = async (limit) => (await planBackup([p('a', 'x1'), p('b', 'x1', 'x2'), p('c', 'x3'), p('d', 'x1', 'x2', 'x3')], limit)).sets.map((s) => s.map((q) => q.id).join('')).join('|');
+    return [await cut(1e6), await cut(2000), await cut(500)].join(' ');
+  });
+  check('záloha se dělí po celých projektech', parts === 'abcd ab|c|d a|b|c|d', parts);
 }

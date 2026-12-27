@@ -13,7 +13,11 @@ document.addEventListener('pointerdown', (e) => { touch = { x: e.clientX, y: e.c
  * Novější Safari ukotví nabídku k samotnému poli, proto leží neviditelné pod prstem.
  */
 let input: HTMLInputElement | null = null, opened = -1e4;
-export function pickPhotos(multiple: boolean, onFiles: (f: File[]) => void, waiting: () => () => void): void {
+// Bez HEIC v seznamu převede iOS fotku na JPEG už při výběru. S obecným `image/*`
+// dostane appka z plochy syrový HEIC, který nemusí jít přečíst.
+const PHOTOS = 'image/jpeg,image/png,image/webp,video/mp4,video/quicktime,video/webm';
+export const pickPhotos = (multiple: boolean, onFiles: (f: File[]) => void, waiting: () => () => void): void => pickFiles(PHOTOS, multiple, onFiles, waiting);
+export function pickFiles(accept: string, multiple: boolean, onFiles: (f: File[]) => void, waiting: () => () => void = () => () => undefined): void {
   // druhé otevření přes první rozhodí animaci nabídky a první výběr už se nikdy neozve
   if (performance.now() - opened < 700) return;
   opened = performance.now();
@@ -21,9 +25,7 @@ export function pickPhotos(multiple: boolean, onFiles: (f: File[]) => void, wait
   input?.remove();
   const el = (input = document.createElement('input'));
   el.type = 'file';
-  // Bez HEIC v seznamu převede iOS fotku na JPEG už při výběru. S obecným `image/*`
-  // dostane appka z plochy syrový HEIC, který nemusí jít přečíst.
-  el.accept = 'image/jpeg,image/png,image/webp,video/mp4,video/quicktime,video/webm';
+  el.accept = accept;
   el.multiple = multiple;
   el.className = 'picker';
   el.style.left = `${Math.max(0, Math.min(window.innerWidth - 44, touch.x - 22))}px`;
@@ -36,6 +38,7 @@ export function pickPhotos(multiple: boolean, onFiles: (f: File[]) => void, wait
     const files = [...(el.files ?? [])];
     if (files.length) onFiles(files); // pole zůstává ve stránce, dokud se nevybírá znovu
   });
-  document.body.append(el);
+  // nad otevřeným oknem je zbytek stránky neaktivní, pole proto patří do něj
+  (document.querySelector('dialog[open]') ?? document.body).append(el);
   el.click();
 }

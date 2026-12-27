@@ -113,16 +113,23 @@ export function assetsOf(p: Project): string[] {
   return p.doc.layers.flatMap((l) => (l.type === 'photo' && l.asset ? [l.asset] : []));
 }
 
+/** Je fotka uložená? Bez načítání celého záznamu. */
+export const hasAsset = async (id: string): Promise<boolean> =>
+  (await run<IDBValidKey | undefined>('assets', 'readonly', (tx) => tx.objectStore('assets').getKey(id))) !== undefined;
+
+/** Při obnově ze zálohy se neuklízí. */
+export const cleaning = { paused: false };
 /**
  * Smaže fotky, které už žádný projekt nepoužívá. Čerstvé vynechá: mohly se
  * právě načíst do projektu, který se ještě nestihl uložit.
  */
 export async function collectGarbage(): Promise<number> {
+  if (cleaning.paused) return 0;
   const used = new Set((await listProjects()).flatMap(assetsOf));
   const keys = await run<IDBValidKey[]>('assets', 'readonly', (tx) => tx.objectStore('assets').getAllKeys());
   const recent = Date.now() - 10 * 60_000;
   const dead = keys.map(String).filter((k) => !used.has(k) && createdAt(k) < recent);
-  if (dead.length) {
+  if (dead.length && !cleaning.paused) {
     await run('assets', 'readwrite', (tx) => { for (const k of dead) tx.objectStore('assets').delete(k); });
   }
   return dead.length;

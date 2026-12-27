@@ -150,6 +150,43 @@ try {
       check('WebKit: export videa do MP4', out === '720×960, 2.0 s', out);
     }
   }
+  // --- záloha a obnova po smazání všeho ---
+  await page.goto(site.url);
+  await sleep(500);
+  await page.evaluate(() => { HTMLInputElement.prototype.click = function () { window.picker = this; }; HTMLAnchorElement.prototype.click = function () {}; const make = URL.createObjectURL; URL.createObjectURL = (b) => { if (b.type === 'application/zip') window.zip = b; return make.call(URL, b); }; });
+  /** Kolik je v úložišti čeho a součet délek; `clear` ho zároveň vyprázdní. */
+  const store = (clear) => page.evaluate((clear) => new Promise((ok, fail) => {
+    const r = indexedDB.open('leporelo');
+    r.onerror = () => fail(r.error);
+    r.onsuccess = () => {
+      const tx = r.result.transaction(['projects', 'assets'], 'readwrite'), p = tx.objectStore('projects').getAll(), a = tx.objectStore('assets').getAll();
+      a.onsuccess = () => { if (clear) { tx.objectStore('projects').clear(); tx.objectStore('assets').clear(); } };
+      tx.oncomplete = () => { r.result.close(); ok([p.result.length, a.result.length, a.result.reduce((s, x) => s + x.full.byteLength + x.prev.byteLength + (x.video?.size ?? x.video?.byteLength ?? 0), 0)].join()); };
+    };
+  }), clear);
+  await click('.home-top .link', 'Záloha');
+  await click('.backup .btn', 'Zálohovat všechno');
+  await page.evaluate(async () => { for (let i = 0; i < 100 && ![...document.querySelectorAll('.backup button')].some((b) => b.textContent.startsWith('Stáhnout')); i++) await new Promise((r) => setTimeout(r, 100)); [...document.querySelectorAll('.backup button')].find((b) => b.textContent.startsWith('Stáhnout')).click(); });
+  await sleep(600);
+  await click('.backup .btn', 'Mám uloženo');
+  await click('.backup .btn', 'Zavřít');
+  const before = await store(true), none = await store(false);
+  await click('.home-top .link', 'Záloha');
+  await click('.backup .btn', 'Obnovit ze zálohy');
+  const told = await page.evaluate(async () => {
+    const dt = new DataTransfer();
+    dt.items.add(new File([window.zip], 'zaloha.zip', { type: 'application/zip' }));
+    window.picker.files = dt.files;
+    window.picker.dispatchEvent(new Event('change'));
+    for (let i = 0; i < 100 && ![...document.querySelectorAll('.toast')].some((t) => t.textContent.startsWith('Obnoveno')); i++) await new Promise((r) => setTimeout(r, 100));
+    return [...document.querySelectorAll('.toast')].at(-1)?.textContent ?? document.querySelector('.backup')?.textContent;
+  });
+  const after = await store(false);
+  check('WebKit: záloha vrátí i smazané projekty s fotkami a videi', none === '0,0,0' && after === before && told.startsWith('Obnoveno'), `${before} → ${after}, ${told}`);
+  await page.evaluate(async () => { await new Promise((r) => setTimeout(r, 400)); [...document.querySelectorAll('.card-open')][0].click(); });
+  await sleep(1200);
+  check('WebKit: obnovený projekt jde otevřít', await page.evaluate(() => !!document.querySelector('.stage') && ![...document.querySelectorAll('.toast')].some((t) => t.textContent.includes('chybí'))));
+
   const sw = await page.evaluate(async () => { if (!navigator.serviceWorker) return null; await navigator.serviceWorker.ready; return (await caches.keys()).join(); });
   if (sw === null) console.log('  --   WebKit: service worker není v této verzi zapnutý');
   else {

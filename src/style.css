@@ -74,6 +74,10 @@ button:disabled { opacity: .32; cursor: default; }
 .home-foot .btn { max-width: 560px; margin-inline: auto; display: flex; }
 
 .wordmark { display: flex; align-items: center; gap: 13px; padding-bottom: 26px; font-size: 42px; line-height: 1; letter-spacing: -.02em; }
+.home-top { display: flex; align-items: flex-start; justify-content: space-between; }
+.home-top .link { min-height: 54px; }
+.backup { display: grid; gap: 10px; }
+.backup .note { margin: 0 2px 12px; }
 .wordmark img { display: block; border-radius: 13px; }
 
 /* projekty: mřížka po třech od kraje ke kraji */
