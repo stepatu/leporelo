@@ -9,8 +9,15 @@ import {
 } from './model';
 
 /** Projekty uložené starší verzí nemají mřížky a filtry mají zapsané v úpravách; písmo Mříž už není. */
+/** Datum bývalo jedním z rámečků. */
+const dated = (l: PhotoLayer): PhotoLayer => {
+  if (l.frm?.id !== 'datum') return l;
+  const d = String(l.frm.n ?? 260101).padStart(6, '0');
+  return { ...l, frm: undefined, date: `20${d.slice(0, 2)}-${d.slice(2, 4)}-${d.slice(4)}` };
+};
+
 export const normalize = (doc: Doc): Doc =>
-  ({ ...doc, grids: doc.grids ?? [], layers: doc.layers.map((l) => (l.type === 'photo' ? upgradeLook(l) : l.type === 'text' && (l.font as string) === 'mriz' ? { ...l, font: 'elite' } : l)) });
+  ({ ...doc, grids: doc.grids ?? [], layers: doc.layers.map((l) => (l.type === 'photo' ? dated(upgradeLook(l)) : l.type === 'text' && (l.font as string) === 'mriz' ? { ...l, font: 'elite' } : l)) });
 
 export const removeLayer = (doc: Doc, id: string): Doc =>
   syncGrids({ ...doc, layers: doc.layers.filter((l) => l.id !== id) });
@@ -130,7 +137,7 @@ export function panorama(doc: Doc, p: PhotoLayer, frame: number): Doc {
   return { ...d, layers: [layer, ...d.layers] };
 }
 
-export const fontsOf = (doc: Doc): FontId[] => [...new Set(doc.layers.flatMap((l) => (l.type === 'text' ? [l.font] : [])))];
+export const fontsOf = (doc: Doc): FontId[] => [...new Set(doc.layers.flatMap((l) => (l.type === 'text' ? [l.font] : l.type === 'photo' && l.date ? ['stroj' as const] : [])))];
 
 /** Všechno zůstane, jen místo fotek a videí jsou prázdná místa se stejným vzhledem. */
 export const withoutPhotos = (doc: Doc): Doc => ({

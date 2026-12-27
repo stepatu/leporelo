@@ -1,5 +1,5 @@
 import { edgeId, edgeOf } from '../../src/edges';
-import { FRAMES, paneOf } from '../../src/frames';
+import { edgeAround, FRAMES, paneOf } from '../../src/frames';
 import { describe, expect, it } from 'vitest';
 import { applyLook, cleanAdjust, curves, drawnLook, FILTERS, needsPixels, upgradeLook } from '../../src/adjust';
 import { blurPixels, workSize } from '../../src/develop';
@@ -10,7 +10,7 @@ import {
   autoTree, catalog, dropLeaf, framePhotos, gridAt, layoutFrame, leaves, MAX_CELLS, measure, moveDivider, parse, release, sameLayout, setGrid, shape, swapCells,
 } from '../../src/grid';
 import { clampCrop, coverScale, emptyDoc, newPhoto, type Doc, type PhotoLayer } from '../../src/model';
-import { deleteFrame, duplicateFrame, groups, insertFrame, moveFrame, removeLayer, setRatio, spread } from '../../src/ops';
+import { deleteFrame, duplicateFrame, groups, insertFrame, moveFrame, removeLayer, setRatio, spread, fontsOf, normalize } from '../../src/ops';
 
 const L = (id: string) => newPhoto(id, 3000, 2000), P = (id: string) => newPhoto(id, 2000, 3000);
 const names = (d: Doc, f: number) => framePhotos(d, f).map((p) => p.asset).join('');
@@ -252,6 +252,18 @@ describe('rámečky k fotkám', () => {
         expect(Math.abs(v)).toBeLessThanOrEqual((1200 * k) / 2 + 0.01);
       }
     }
+  });
+  it('okraj ze Stylu jde kolem rámečku, fotka se o něj zmenší', () => {
+    const l = { w: 900, h: 600, frm: { id: 'tenky', k: 1 } }, a = paneOf(l), b = paneOf({ ...l, bw: 50 });
+    expect(a.w - b.w).toBeGreaterThan(95);
+    expect(a.h - b.h).toBeGreaterThan(90);
+    expect(edgeAround({ ...l, bw: 50 })).toBe(50);
+    expect(edgeAround({ w: 900, h: 600, bw: 50 })).toBe(0);
+  });
+  it('datum z dřívějška se převede z rámečku na samostatný údaj', () => {
+    const d = normalize({ ...emptyDoc('3:4', 1), layers: [{ ...newPhoto('a', 100, 100), frm: { id: 'datum', k: 1, n: 261227 } }] }), l = d.layers[0] as PhotoLayer;
+    expect([l.frm, l.date]).toEqual([undefined, '2026-12-27']);
+    expect(fontsOf(d)).toEqual(['stroj']);
   });
   it('bez rámečku se nic nemění', () => expect(paneOf({ w: 300, h: 200 })).toEqual({ x: 0, y: 0, w: 300, h: 200 }));
 });

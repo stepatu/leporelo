@@ -9,7 +9,7 @@ export interface Inset { t: number; r: number; b: number; l: number }
 export interface Pane { x: number; y: number; w: number; h: number }
 interface Brush { ctx: Ctx; w: number; h: number; u: number; p: Pane; rnd: () => number; wide: boolean; n: number }
 export interface FrameDef { id: string; name: string; group: 'film' | 'komora' | 'papir'; inset: (wide: boolean) => Inset; draw: (b: Brush) => void }
-/** `n` = číslo políčka na filmu, u data RRMMDD */
+/** `n` = číslo políčka na filmu */
 export interface PhotoFrame { id: string; k: number; n?: number }
 
 export const FRAME_GROUPS: { id: FrameDef['group']; label: string }[] = [{ id: 'film', label: 'Film' }, { id: 'komora', label: 'Okraje' }, { id: 'papir', label: 'Papír a instant' }];
@@ -172,20 +172,6 @@ export const FRAMES: FrameDef[] = [
     ctx.restore();
     border(b, '#0D0B0A', (x) => trace(x, rough(-w / 2, -h / 2, w, h, 0.0032 * u, rnd, 0.008 * u)), inner(p, 0.01 * u));
   } },
-  { id: 'datum', name: 'Datum', group: 'film', inset: () => even(0), draw(b) {
-    const { ctx, w, h, u, n } = b, t = String(n > 9999 ? n : 260101), text = `'${t.slice(0, 2)} ${t.slice(2, 4)} ${t.slice(4, 6)}`, s = 0.04 * u;
-    ctx.save();
-    ctx.font = `700 ${s}px "Svenk Stroj", monospace`;
-    ctx.textAlign = 'right';
-    ctx.textBaseline = 'alphabetic';
-    // svítící číslice se na filmu trochu rozpijí
-    ctx.shadowColor = 'rgba(255,84,20,.95)';
-    const m = ctx.getTransform();
-    ctx.shadowBlur = s * 0.4 * Math.hypot(m.a, m.b);
-    ctx.fillStyle = '#FF9A3C';
-    for (let i = 0; i < 2; i++) ctx.fillText(text, w / 2 - 0.065 * u, h / 2 - 0.06 * u);
-    ctx.restore();
-  } },
   { id: 'okno', name: 'Filmové okno', group: 'film', inset: () => ({ t: 0.1, b: 0.1, l: 0, r: 0 }), draw(b) {
     const { ctx, w, h, u, p, n } = b, k = (h - p.h) / u / 0.2, s = 0.017 * u * k;
     border(b, '#0B0A0B', box(b), (c) => c.rect(p.x - p.w / 2 - 2, p.y - p.h / 2 + 0.6, p.w + 4, p.h - 1.2));
@@ -332,18 +318,39 @@ function paperEdge(b: Brush, size: number, round = 0): void {
 }
 
 const byId = new Map(FRAMES.map((f) => [f.id, f]));
+interface Framed { w: number; h: number; frm?: PhotoFrame; bw?: number }
+/** Okraj ze Stylu jde kolem rámečku; rámeček i s fotkou se o něj zmenší. */
+export const edgeAround = (l: Framed): number => (l.frm && byId.has(l.frm.id) ? Math.min(l.bw ?? 0, Math.min(l.w, l.h) * 0.4) : 0);
+const inside = (l: Framed): { w: number; h: number } => { const e = 2 * edgeAround(l); return { w: l.w - e, h: l.h - e }; };
+
 /** Okno, ve kterém je v rámečku vidět fotka; bez rámečku celá plocha. */
-export function paneOf(l: { w: number; h: number; frm?: PhotoFrame }): Pane {
+export function paneOf(l: Framed): Pane {
   const f = l.frm && byId.get(l.frm.id);
   if (!f) return { x: 0, y: 0, w: l.w, h: l.h };
-  const u = Math.min(l.w, l.h) * l.frm!.k, i = f.inset(l.w >= l.h);
-  return { x: ((i.l - i.r) * u) / 2, y: ((i.t - i.b) * u) / 2, w: Math.max(1, l.w - (i.l + i.r) * u), h: Math.max(1, l.h - (i.t + i.b) * u) };
+  const { w, h } = inside(l), u = Math.min(w, h) * l.frm!.k, i = f.inset(w >= h);
+  return { x: ((i.l - i.r) * u) / 2, y: ((i.t - i.b) * u) / 2, w: Math.max(1, w - (i.l + i.r) * u), h: Math.max(1, h - (i.t + i.b) * u) };
 }
 /** Počátek je ve středu fotky. */
-export function drawFrame(ctx: Ctx, l: { w: number; h: number; frm?: PhotoFrame }, rnd: () => number): void {
+export function drawFrame(ctx: Ctx, l: Framed, rnd: () => number): void {
   const f = l.frm && byId.get(l.frm.id);
   if (!f) return;
+  const { w, h } = inside(l);
   ctx.save();
-  f.draw({ ctx, w: l.w, h: l.h, u: Math.min(l.w, l.h), p: paneOf(l), rnd, wide: l.w >= l.h, n: l.frm!.n ?? 1 + Math.floor(rnd() * 36) });
+  f.draw({ ctx, w, h, u: Math.min(w, h), p: paneOf(l), rnd, wide: w >= h, n: l.frm!.n ?? 1 + Math.floor(rnd() * 36) });
+  ctx.restore();
+}
+
+/** Oranžové datum v rohu fotky jako z kompaktu; `date` je RRRR-MM-DD. */
+export function drawDate(ctx: Ctx, p: Pane, date: string): void {
+  const u = Math.min(p.w, p.h), s = 0.04 * u, m = ctx.getTransform();
+  ctx.save();
+  ctx.font = `700 ${s}px "Svenk Stroj", monospace`;
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'alphabetic';
+  // svítící číslice se na filmu trochu rozpijí
+  ctx.shadowColor = 'rgba(255,84,20,.95)';
+  ctx.shadowBlur = s * 0.4 * Math.hypot(m.a, m.b);
+  ctx.fillStyle = '#FF9A3C';
+  for (let i = 0; i < 2; i++) ctx.fillText(`'${date.slice(2).replaceAll('-', ' ')}`, p.x + p.w / 2 - 0.065 * u, p.y + p.h / 2 - 0.06 * u);
   ctx.restore();
 }

@@ -5,7 +5,7 @@
 import { boundsOf, type Box } from './geometry';
 import { drawnLook, isGrey } from './adjust';
 import { drawEffects, random, seedOf } from './effects';
-import { drawFrame, paneOf } from './frames';
+import { drawDate, drawFrame, edgeAround, paneOf } from './frames';
 import { cssFont, fontDef } from './fonts';
 import { layoutText } from './text';
 import { dark, TINTS } from './theme';
@@ -78,18 +78,25 @@ export interface Flat { pic: CanvasImageSource; x: number; y: number }
 function drawPhoto(ctx: Ctx, l: PhotoLayer, pic: Pic, slots: boolean, flat?: Flat, phase = 0): void {
   const empty = l.asset === null;
   if (empty && !slots) return;
-  // v rámečku je fotka vidět jen oknem a kraj má vždy rovný tvar
+  // v rámečku je fotka vidět jen oknem; okraj, rohy a tvar ze Stylu platí pro celek i s rámečkem
   const k = scaleOf(ctx), p = l.frm ? paneOf(l) : null, outer = p ? { ...l, mask: 'rect' as const, r: undefined } : l, box = p ? { ...outer, w: p.w, h: p.h } : l, { w, h } = box;
+  const ring = edgeAround(l), cut = !!p && (ring > 0 || !!l.r || l.mask !== 'rect');
   if (l.op !== undefined) ctx.globalAlpha *= l.op;
   if (l.sh && !empty) {
     ctx.save();
     ctx.shadowColor = `rgba(0,0,0,${0.25 + 0.4 * l.sh})`;
     ctx.shadowBlur = SHADOW * (0.4 + 0.6 * l.sh) * k; // stín se nezvětšuje s transformací
     ctx.shadowOffsetY = SHADOW * 0.28 * l.sh * k;
-    ctx.fillStyle = p ? '#101010' : l.bw ? l.bc ?? '#FFFFFF' : '#888888';
-    maskPath(ctx, outer, p ? -0.02 * Math.min(l.w, l.h) : -1);
+    ctx.fillStyle = l.bw ? l.bc ?? '#FFFFFF' : p ? '#101010' : '#888888';
+    maskPath(ctx, l, p && !ring ? -0.02 * Math.min(l.w, l.h) : -1);
     ctx.fill();
     ctx.restore();
+  }
+  if (cut) {
+    ctx.save();
+    if (ring) { maskPath(ctx, l); ctx.fillStyle = l.bc ?? '#FFFFFF'; ctx.fill(); }
+    maskPath(ctx, l, -ring);
+    ctx.clip();
   }
   const inPane = (draw: () => void) => { ctx.save(); if (p) ctx.translate(p.x, p.y); draw(); ctx.restore(); };
   // v náhledu by mezi těsnými poli mřížky prosvítalo pozadí; v exportu jsou hrany na celých pixelech
@@ -123,6 +130,8 @@ function drawPhoto(ctx: Ctx, l: PhotoLayer, pic: Pic, slots: boolean, flat?: Fla
     ctx.lineWidth = l.bw;
     ctx.stroke();
   }
+  if (cut) ctx.restore();
+  if (l.date && !empty) drawDate(ctx, p ?? { x: 0, y: 0, w: l.w - 2 * (l.bw ?? 0), h: l.h - 2 * (l.bw ?? 0) }, l.date);
 }
 
 /** Kresbička krajiny v prázdném rámečku, ať je šablona čitelná i bez fotek. */

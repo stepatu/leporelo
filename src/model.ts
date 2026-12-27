@@ -70,6 +70,8 @@ export interface PhotoLayer extends Base {
   op?: number;
   /** okraj filmu, instantní rámeček apod.; fotka je pak vidět jen v jeho okně */
   frm?: PhotoFrame;
+  /** datum svítící v rohu fotky, RRRR-MM-DD */
+  date?: string;
   /** video místo fotky; `asset` pak nese i jeho náhled */
   video?: VideoClip;
   /** mřížka, do které fotka patří; pozici a velikost pak určuje ona */

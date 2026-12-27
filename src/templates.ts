@@ -107,18 +107,25 @@ async function diary(): Promise<Doc> {
   for (const [f, src] of rows.entries()) doc = await withCaption(layoutFrame(doc, f, [], src, { edge: edgeOf('popisek', '4:5') }), f);
   return doc;
 }
-/** Fotky jako na stěně galerie, kolem každé hodně místa. */
+/** Stěna galerie: každý snímek jinak velký a jinak rozvěšený, jedna fotka visí přes dva. */
 function gallery(): Doc {
-  let doc: Doc = { ...emptyDoc('4:5', 4), kind: 'post' };
-  for (const [f, src] of ['1', 'r(1,1)', '1', '1'].entries()) doc = layoutFrame(doc, f, [], src, { edge: edgeOf('vzduch', '4:5') });
-  return doc;
+  let doc: Doc = { ...emptyDoc('4:5', 9), kind: 'post' };
+  const air = (x: number, y: number, gap = 0) => ({ gap, margin: 0, pad: { x, t: y, b: y } });
+  const wall: [number, string, ReturnType<typeof air>][] = [
+    [0, '1', air(200, 190)], [1, 'r(1,1)', air(148, 115, 82)],
+    [4, 'r(c(1,1),c(1,1))', air(118, 200, 44)], [5, '1', air(262, 397)],
+    [6, 'c(3,2*r(1,1))', air(104, 170, 44)], [7, 'c(1,1)', air(96, 330, 60)], [8, '1', air(0, 0)],
+  ];
+  for (const [f, src, edge] of wall) doc = layoutFrame(doc, f, [], src, { edge });
+  const x = 2 * FRAME_W;
+  return { ...doc, layers: [...doc.layers, slot(x + 148 + 706, 675, 1412, 760, { flt: undefined }), slot(x + FRAME_W + 747, 795, 370, 520, { flt: undefined, tint: '#CAC5D5' })] };
 }
 
 export const TEMPLATES: Template[] = [
   { id: 'analog', name: 'Analog z cest', ratio: '4:5', frames: 11, photos: 23, make: analog },
   { id: 'svatba', name: 'Svatba', ratio: '3:4', frames: 8, photos: 15, make: wedding },
   { id: 'denik', name: 'Deník', ratio: '4:5', frames: 6, photos: 12, make: diary },
-  { id: 'galerie', name: 'Galerie', ratio: '4:5', frames: 4, photos: 5, make: gallery },
+  { id: 'galerie', name: 'Galerie', ratio: '4:5', frames: 9, photos: 16, make: gallery },
   { id: 'okamzik', name: 'Náš okamžik', ratio: '9:16', frames: 1, photos: 2, make: moment },
   { id: 'cvaky', name: 'Pár cvaků', ratio: '9:16', frames: 1, photos: 4, make: clicks },
   { id: 'tri', name: 'Tři instantní', ratio: '9:16', frames: 1, photos: 4, make: three },

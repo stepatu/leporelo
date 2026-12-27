@@ -412,16 +412,16 @@ export async function renderEditor(root: HTMLElement, id: string, goHome: () => 
           ed.apply({ ...ed.doc, layers: ed.doc.layers.map((x) => (x.type === 'photo' && x.video && frameOf(ed.doc, x) === f ? { ...x, video: { ...x.video, mute: x.id !== l!.id } } : x)) });
         });
       case 'style':
-        return styleTray(photoNow, (ch) => ed.patch(l!.id, (x) => ({ ...(x as PhotoLayer), ...ch })), commit, memo('style'), () => {
+        return styleTray(photoNow, (ch) => ed.patch(l!.id, (x) => clampCrop({ ...(x as PhotoLayer), ...ch })), commit, memo('style'), () => {
           const { r, bw, bc, sh, op } = photoNow();
-          ed.apply({ ...ed.doc, layers: ed.doc.layers.map((x) => (x.type === 'photo' && x.asset ? { ...x, r, bw, bc, sh, op } : x)) });
+          ed.apply({ ...ed.doc, layers: ed.doc.layers.map((x) => (x.type === 'photo' && x.asset ? clampCrop({ ...x, r, bw, bc, sh, op }) : x)) });
           toast('Styl mají teď všechny fotky', { action: 'Vrátit', onAction: () => ed.undo() });
         });
       case 'frame':
         return frameTray(photoNow, (ch) => ed.patch(l!.id, (x) => clampCrop({ ...(x as PhotoLayer), ...ch })), commit, memo('frame'), () => {
-          const { frm } = photoNow();
-          ed.apply({ ...ed.doc, layers: ed.doc.layers.map((x) => (x.type === 'photo' && x.asset ? clampCrop({ ...x, frm }) : x)) });
-          toast(frm ? 'Rámeček mají teď všechny fotky' : 'Rámečky jsou pryč ze všech fotek', { action: 'Vrátit', onAction: () => ed.undo() });
+          const { frm, date } = photoNow();
+          ed.apply({ ...ed.doc, layers: ed.doc.layers.map((x) => (x.type === 'photo' && x.asset ? clampCrop({ ...x, frm, date }) : x)) });
+          toast(frm || date ? 'Rámeček mají teď všechny fotky' : 'Rámečky jsou pryč ze všech fotek', { action: 'Vrátit', onAction: () => ed.undo() });
         });
       case 'position': return positionTray(ed, stage);
       case 'crop': return cropTray(photoNow, (fn) => ed.patch(l!.id, (x) => clampCrop(fn(x as PhotoLayer))), commit);

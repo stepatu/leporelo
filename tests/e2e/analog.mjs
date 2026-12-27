@@ -40,7 +40,7 @@ export async function analog(browser, base, device, check) {
   await tool('Rámečky');
   await page.waitForTimeout(200);
   check('při výběru rámečku nezakrývá fotku obrys výběru', framed > 800 && (await marked()) < framed / 4, `${framed} → ${await marked()}`);
-  check('skupiny rámečků', (await page.locator('.tabs .tab').allTextContents()).slice(0, 4).join() === 'Film,Okraje,Papír a instant,Šířka');
+  check('skupiny rámečků', (await page.locator('.tabs .tab').allTextContents()).slice(0, 4).join() === 'Film,Okraje,Papír a instant,Datum');
   const names = [];
   for (const g of ['Film', 'Okraje', 'Papír a instant']) { await page.locator('.tab', { hasText: g }).first().click(); names.push(...(await page.locator('.frame-chip').allTextContents()).slice(1)); }
   check('rámečků je dost a vyřazené chybí', names.length >= 17 && !['Kinofilm', 'Přes perforaci', 'Kontaktní kopie', 'Vypilovaný okraj'].some((n) => names.includes(n)), `${names.length}`);
@@ -49,6 +49,25 @@ export async function analog(browser, base, device, check) {
   await page.getByLabel('Šířka rámečku', { exact: true }).fill('1.5');
   d = await doc();
   check('rámeček a jeho šířka se uloží', photos(d)[0].frm.id === 'instant-mini' && photos(d)[0].frm.k === 1.5);
+  // --- datum, okraj a rohy fungují i s rámečkem ---
+  await page.locator('.tab', { hasText: /^Datum$/ }).click();
+  await page.locator('.segmented button', { hasText: /^S.datem$/ }).click();
+  await page.getByLabel('Datum na fotce').fill('2026-05-23');
+  await page.waitForTimeout(150);
+  d = await doc();
+  check('datum jde přidat k rámečku a vybrat den', photos(d)[0].date === '2026-05-23' && photos(d)[0].frm.id === 'instant-mini');
+  const red = () => page.evaluate(() => { const c = document.querySelector('.stage'), p = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < p.length; i += 4) if (p[i] === 229 && p[i + 1] === 65 && p[i + 2] === 43) n++; return n; });
+  await tool('Styl');
+  await page.locator('.tab', { hasText: 'Barva okraje' }).click();
+  await page.getByLabel('Rajče').click();
+  await page.locator('.tab', { hasText: /^Okraj$/ }).click();
+  await page.getByLabel('Tloušťka okraje', { exact: true }).fill('0');
+  await page.waitForTimeout(150);
+  const none = await red();
+  await page.getByLabel('Tloušťka okraje', { exact: true }).fill('60');
+  await page.waitForTimeout(150);
+  check('okraj ze Stylu se kreslí i kolem rámečku', (await red()) > none + 5000, `${none} → ${await red()}`);
+  check('ani ve Stylu fotku nezakrývá obrys výběru', (await marked()) < framed / 4);
   await tool('Hotovo');
 
   // --- další snímek přidá jen samotné plus ---

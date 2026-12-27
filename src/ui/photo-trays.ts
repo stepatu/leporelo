@@ -1,3 +1,4 @@
+import { loadFont } from '../fonts';
 import { FRAME_GROUPS, FRAMES } from '../frames';
 import { drawLayer } from '../render';
 import { applyLook, drawnLook, isGrey, FILTERS } from '../adjust';
@@ -194,7 +195,7 @@ export function styleTray(get: () => PhotoLayer, set: (c: Partial<PhotoLayer>) =
 
 // ---------- rámečky ----------
 
-const today = (): number => { const d = new Date(); return (d.getFullYear() % 100) * 10000 + (d.getMonth() + 1) * 100 + d.getDate(); };
+const today = (): string => { const d = new Date(), two = (v: number) => String(v).padStart(2, '0'); return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`; };
 
 /** Okraje filmu a papírové rámečky; na každé dlaždici je rovnou vybraná fotka. */
 export function frameTray(get: () => PhotoLayer, set: (c: Partial<PhotoLayer>) => void, commit: () => void, memo: Memo, toAll: () => void): Tray {
@@ -203,8 +204,8 @@ export function frameTray(get: () => PhotoLayer, set: (c: Partial<PhotoLayer>) =
     const c = h('canvas', { width: 150, height: 186 }), x = c.getContext('2d')!, l = get(), long = 1000, W = 800;
     x.scale(150 / 860, 150 / 860);
     x.translate(430, 533);
-    drawLayer(x, clampCrop({ ...l, id: 'ukazka', x: 0, y: 0, w: W, h: long, rot: 0, mask: 'rect', grid: undefined, bw: undefined, sh: undefined, r: undefined, op: undefined, cx: 0, cy: 0, cz: 1, flt: undefined, adj: undefined, frm: id ? { id, k: 1, n: id === 'datum' ? today() : 7 } : undefined }), pic);
-    const b = h('button', { type: 'button', class: 'frame-chip', onclick: () => { set({ frm: id ? { id, k: get().frm?.k ?? 1, ...(id === 'datum' ? { n: today() } : {}) } : undefined }); commit(); } }, c, h('span', null, name));
+    drawLayer(x, clampCrop({ ...l, id: 'ukazka', x: 0, y: 0, w: W, h: long, rot: 0, mask: 'rect', grid: undefined, bw: undefined, sh: undefined, r: undefined, op: undefined, cx: 0, cy: 0, cz: 1, flt: undefined, adj: undefined, date: undefined, frm: id ? { id, k: 1, n: 7 } : undefined }), pic);
+    const b = h('button', { type: 'button', class: 'frame-chip', onclick: () => { set({ frm: id ? { id, k: get().frm?.k ?? 1 } : undefined }); commit(); } }, c, h('span', null, name));
     return { id, b };
   };
   return tabTray([
@@ -214,6 +215,14 @@ export function frameTray(get: () => PhotoLayer, set: (c: Partial<PhotoLayer>) =
         return { el: h('div', { class: 'panel-row' }, ...chips.map((c) => c.b)), sync: () => chips.forEach((c) => c.b.setAttribute('aria-pressed', String((get()?.frm?.id ?? null) === c.id))) };
       },
     })),
+    { id: 'datum', label: 'Datum', body: () => {
+      const day = h('input', { type: 'date', class: 'field field-date', aria: { label: 'Datum na fotce' }, onchange: () => { if (day.value) { set({ date: day.value }); commit(); } } });
+      const s = segmented<'ne' | 'ano'>('Datum v rohu fotky', [{ v: 'ne', t: 'Bez\u00a0data' }, { v: 'ano', t: 'S\u00a0datem' }], get().date ? 'ano' : 'ne', (v) => {
+        // číslice se smí kreslit až s načteným písmem
+        void loadFont('stroj').then(() => { set({ date: v === 'ano' ? get().date ?? today() : undefined }); commit(); });
+      });
+      return { el: h('div', { class: 'panel-row' }, s.el, day), sync: () => { const d = get()?.date; s.set(d ? 'ano' : 'ne'); day.hidden = !d; if (d) day.value = d; } };
+    } },
     { id: 'sirka', label: 'Šířka', body: () => slider({ label: 'Šířka rámečku', min: 0.4, max: 2, step: 0.05, zero: 1, fmt: (v) => `${Math.round(v * 100)}\u00a0%`, commit, get: () => get()?.frm?.k ?? 1, set: (k) => { const f = get()?.frm; if (f) set({ frm: { ...f, k } }); } }) },
   ], FRAMES.find((f) => f.id === get().frm?.id)?.group ?? memo.start, memo.onTab, [{ label: 'Použít na všechny fotky', run: toAll }]);
 }

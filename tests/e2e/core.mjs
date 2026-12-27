@@ -114,4 +114,15 @@ export async function core(page, base, check) {
     const H = ratio === '4:5' ? 1350 : 1080;
     check(`${ratio}: JPG 1080×${H}`, r.sizes[ratio].length === 4 && r.sizes[ratio].every((f) => f.w === 1080 && f.h === H && f.jpeg && f.t === 'image/jpeg'), r.sizes[ratio].map((f) => `${f.n} ${f.kb} kB`).join(', '));
   }
+
+  // šablony: slíbený počet snímků a fotek, žádná fotka neleží mimo carousel
+  const wrong = await page.evaluate(async () => {
+    const { TEMPLATES, fromTemplate } = await import('/src/templates.ts'), out = [];
+    for (const t of TEMPLATES) {
+      const d = await fromTemplate(t), p = d.layers.filter((l) => l.type === 'photo');
+      if (d.frames !== t.frames || p.length !== t.photos || p.some((l) => l.x - l.w / 2 < -2 || l.x + l.w / 2 > d.frames * 1080 + 2)) out.push(`${t.name}: ${d.frames} snímků, ${p.length} fotek`);
+    }
+    return out;
+  });
+  check('šablony mají tolik snímků a fotek, kolik slibují', !wrong.length, wrong.join('; '));
 }
