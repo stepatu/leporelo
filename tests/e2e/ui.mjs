@@ -233,7 +233,7 @@ export async function layouts(browser, base, device, check) {
 
 /** Úpravy fotky, text, tvary, formát, náhled, export, ukládání a offline. */
 export async function editing(browser, base, device, check, { goOffline }) {
-  const { ctx, page, tool, doc, pick, errors, foreign } = await open(browser, base, device);
+  const { ctx, page, T, tool, doc, pick, errors, foreign } = await open(browser, base, device);
   await start(page);
   await pick('Galerie', ['L1']);
   let d = await doc();
@@ -296,13 +296,15 @@ export async function editing(browser, base, device, check, { goOffline }) {
   await page.getByLabel('Bílá').click();
   await page.locator('.tab', { hasText: 'Rohy' }).click();
   await page.getByLabel('Rohy podkladu', { exact: true }).fill('0.5');
-  await page.locator('.tab', { hasText: 'Stín' }).click();
+  await page.locator('.tab', { hasText: /^Stín$/ }).click();
   await page.getByLabel('Stín textu', { exact: true }).fill('0.6');
+  await page.locator('.tab', { hasText: 'Barva stínu' }).click();
+  await page.getByLabel('Bílá').click();
   await tool('Velikost');
   await page.getByLabel('Velikost textu').fill('500');
   await page.getByLabel('Vlevo').click();
   const text = (await doc()).layers.find((l) => l.type === 'text');
-  check('text: obsah, písmo, barva, podklad, stín, zarovnání', text.text === 'Žluťoučký kůň\nu řeky' && text.font === 'podpis' && text.color === '#E5412B' && text.bg.kind === 'radky' && text.bg.c === '#FFFFFF' && text.bg.r === 0.5 && text.sh === 0.6 && text.align === 'left');
+  check('text: obsah, písmo, barva, podklad, stín, zarovnání', text.text === 'Žluťoučký kůň\nu řeky' && text.font === 'podpis' && text.color === '#E5412B' && text.bg.kind === 'radky' && text.bg.c === '#FFFFFF' && text.bg.r === 0.5 && text.sh === 0.6 && text.shc === '#FFFFFF' && text.align === 'left');
   await tool('Psát');
   await page.keyboard.type('!');
   await page.locator('.write-bar .btn', { hasText: 'Zrušit' }).click();
@@ -314,9 +316,46 @@ export async function editing(browser, base, device, check, { goOffline }) {
   check('duplikovat vrstvu', (await doc()).layers.length === 3);
   await tool('Hotovo');
   await tool('Tvary');
-  await page.getByLabel('Hvězda').click();
-  check('tvar', (await doc()).layers.some((l) => l.type === 'shape'));
+  check('tvary po skupinách', (await page.locator('.tabs .tab').allTextContents()).join() === 'Srdce,Hvězdičky,Od ruky,Moderní,Základní' && await page.locator('.shape-chip').count() === 7);
+  await page.getByLabel('Srdce od ruky').click();
+  const heart = (await doc()).layers.find((l) => l.type === 'shape');
+  check('srdce od ruky je linka', !!heart?.stroke && heart.w > 200);
+  await tool('Tloušťka');
+  await page.getByLabel('Tloušťka čáry', { exact: true }).fill('40');
+  check('tloušťka čáry jde měnit', (await doc()).layers.find((l) => l.type === 'shape').stroke > heart.stroke * 2);
   await tool('Hotovo');
+  // --- okna se zavírají stažením dolů ---
+  const pull = async (from, dy, hold = 0) => { await T.gesture([[from, { x: from.x, y: from.y + dy }]], 12, hold); await page.waitForTimeout(350); };
+  const isOpen = () => page.locator('dialog.sheet[open]').count();
+  await tool('Vrstvy');
+  await page.waitForTimeout(350);
+  let sb = await page.locator('.sheet-in').boundingBox();
+  await pull({ x: 150, y: sb.y + 30 }, 40, 150);
+  check('krátké stažení okno nezavře', await isOpen() === 1 && Math.abs((await page.locator('.sheet-in').boundingBox()).y - sb.y) < 2);
+  await pull({ x: 150, y: sb.y + 30 }, 200, 150);
+  check('okno jde zavřít stažením za hlavičku', await isOpen() === 0);
+  await tool('Rozvržení');
+  if (!(await isOpen())) await page.locator('.tab', { hasText: 'Všechna' }).click();
+  await page.waitForTimeout(350);
+  sb = await page.locator('.sheet-in').boundingBox();
+  await pull({ x: 200, y: sb.y + 500 }, -300);
+  check('obsah okna pořád roluje', await isOpen() === 1 && await page.evaluate(() => [...document.querySelectorAll('.sheet *')].some((e) => e.scrollTop > 100)));
+  await pull({ x: 200, y: sb.y + 300 }, 60);
+  check('odrolované okno se tahem dolů nezavře', await isOpen() === 1);
+  await page.evaluate(() => { for (const e of document.querySelectorAll('.sheet *')) e.scrollTop = 0; });
+  await pull({ x: 200, y: sb.y + 250 }, 330);
+  check('odrolovaný nahoru se zavře i tahem za obsah', await isOpen() === 0);
+  if (await page.getByText('Hotovo', { exact: true }).count()) await tool('Hotovo');
+
+  // --- hláška u galerie ---
+  const chooser = page.waitForEvent('filechooser');
+  await tool('Galerie');
+  await chooser;
+  await page.locator('.tool', { hasText: 'Galerie' }).click().catch(() => undefined);
+  check('hláška u galerie je jen jedna', await page.locator('.toast').count() <= 1);
+  await page.waitForTimeout(500);
+  await T.tap(20, 200);
+  check('hláška zmizí s prvním dotykem', await page.locator('.toast').count() === 0);
   await tool('Pozadí');
   await page.getByLabel('Máta').click();
   check('barva pozadí', (await doc()).bg === '#A9D3C8');

@@ -6,13 +6,13 @@ import { EditorState } from '../editor-state';
 import { loadFonts } from '../fonts';
 import { frameOf, framePhotos, gridAt, layoutFrame, release } from '../grid';
 import {
-  clampCrop, frameH, FRAME_W, moveLayer, newPhoto, newText, plural, putPhoto, stripW, type Adjust, type Align, type Doc, type FontId, type Layer, type PhotoLayer, type TextLayer,
+  clampCrop, frameH, FRAME_W, moveLayer, newPhoto, newText, plural, putPhoto, stripW, type Adjust, type Align, type Doc, type FontId, type Layer, type PhotoLayer, type ShapeLayer, type TextLayer,
 } from '../model';
 import { duplicateLayer, fontsOf, normalize, panorama, removeLayer, setRatio } from '../ops';
 import { hold, onLight, prepare, rest, stopAll } from '../light';
 import { dropPlayers, refresh } from '../players';
 import { drawLayer, layerBounds, sizeOf } from '../render';
-import { newShape, SHAPES } from '../shapes';
+import { newShape, SHAPE_GROUPS } from '../shapes';
 import { Stage } from '../stage';
 import { assetsOf, getProject, putProject, type ProjectRec } from '../store';
 import { coverOf } from '../cover';
@@ -27,10 +27,10 @@ import { adjustTray, cropTray, effectsTray, layoutTray, positionTray, styleTray,
 import { pickPhotos } from './platform';
 import { openPreview } from './preview';
 import { fontTray, textStyleTray } from './text-trays';
-import { colorRow, type Tray } from './tray';
+import { colorRow, slider, tabTray, type Tray } from './tray';
 import { writeOnCanvas, type Writing } from './write';
 
-type PanelId = 'bg' | 'color' | 'font' | 'size' | 'textstyle' | 'layout' | 'shapes' | 'adjust' | 'effects' | 'video' | 'style' | 'position' | 'crop';
+type PanelId = 'bg' | 'color' | 'font' | 'size' | 'textstyle' | 'layout' | 'shapes' | 'line' | 'adjust' | 'effects' | 'video' | 'style' | 'position' | 'crop';
 
 export async function renderEditor(root: HTMLElement, id: string, goHome: () => void): Promise<void> {
   const found = await getProject(id);
@@ -52,7 +52,9 @@ export async function renderEditor(root: HTMLElement, id: string, goHome: () => 
   const redo = iconButton('redo', 'Znovu', () => ed.redo());
   const leave = async () => { await flush(); cleanup(); goHome(); };
   const quiet = () => { ed.select(null); panel = null; update(); };
-  const host = h('div', { class: 'stage-wrap' }, canvas);
+  // Safari vyklápí nabídku galerie z prvku pod prstem. Plátno je na to moc velké, proto na něm leží malá políčka.
+  const pad = h('div', { class: 'pad', aria: { hidden: 'true' } }, ...Array.from({ length: 200 }, () => h('i')));
+  const host = h('div', { class: 'stage-wrap' }, canvas, pad);
   const shell = h('div', { class: 'editor' },
     h('header', { class: 'topbar' },
       iconButton('back', 'Zpět na přehled', () => void leave()),
@@ -88,7 +90,7 @@ export async function renderEditor(root: HTMLElement, id: string, goHome: () => 
   document.addEventListener('visibilitychange', onHide);
 
   // ---------- plátno ----------
-  const stage = new Stage(canvas, ed, {
+  const stage = new Stage(canvas, pad, ed, {
     onView: () => { mini.compose(); if (panel === 'layout') followLayout(); },
     onTap: (l, again) => {
       if (ed.crop) { ed.setCrop(false); panel = null; update(); return; }
@@ -113,15 +115,22 @@ export async function renderEditor(root: HTMLElement, id: string, goHome: () => 
   if (import.meta.env.DEV) Object.assign(window, { ed, stage });
 
   // ---------- fotky ----------
-  /** Hláška běží od otevření galerie: iPhone delší video po výběru nejdřív převádí a stránka o tom neví. */
+  /**
+   * Hláška běží od otevření galerie: iPhone delší video po výběru nejdřív převádí a stránka o tom neví.
+   * Jakmile se někdo dotkne stránky, galerie už otevřená není a hláška nemá na co čekat.
+   */
+  let unwait = () => {};
   function waiting(): () => void {
+    unwait();
     const note = toast('Čekám na galerii', { ms: 0, busy: true });
-    const slow = window.setTimeout(() => note.set('iPhone připravuje video. Příště to zrychlíš: v\u00a0galerii dole ••• a\u00a0formát Aktuální.'), 6000);
-    return () => { clearTimeout(slow); note.close(); };
+    const done = () => { document.removeEventListener('pointerdown', done, true); note.close(); };
+    // klepnutí, které galerii otevřelo, ještě dobíhá
+    setTimeout(() => document.addEventListener('pointerdown', done, true), 350);
+    return (unwait = done);
   }
   function addPhotos(slot?: string): void {
     const frame = stage.frame;
-    pickPhotos(true, (files) => void place(files, frame, slot), waiting());
+    pickPhotos(true, (files) => void place(files, frame, slot), waiting);
   }
 
   async function load(files: File[]): Promise<PhotoLayer[]> {
@@ -186,7 +195,7 @@ export async function renderEditor(root: HTMLElement, id: string, goHome: () => 
       if (!p) return;
       ed.patch(l.id, (x) => clampCrop(putPhoto(x as PhotoLayer, p)));
       ed.commit();
-    }, waiting());
+    }, waiting);
   }
   const startCrop = () => { ed.setCrop(true); panel = 'crop'; update(); };
 
@@ -277,14 +286,14 @@ export async function renderEditor(root: HTMLElement, id: string, goHome: () => 
         tab('font', 'Písmo', 'font'), tab('color', 'Barva', 'color'), tab('style', 'Podklad', 'textstyle'), tab('size', 'Velikost', 'size'), ...order, ...end,
       ];
     }
-    return [tab('color', 'Barva', 'color'), ...order, ...end];
+    return [tab('color', 'Barva', 'color'), ...(l.stroke ? [tab('size', 'Tloušťka', 'line')] : []), ...order, ...end];
   }
 
   /** Které panely patří k čemu; při změně výběru se nevhodný zavře. */
   const fits = (p: PanelId, l: Layer | null): boolean => {
     if (!l) return ['bg', 'layout', 'shapes'].includes(p);
     if (l.type === 'photo') return !!l.asset && (['adjust', 'effects', 'style'].includes(p) || (p === 'video' && !!l.video) || (p === 'position' && !l.grid) || (p === 'crop' && ed.crop));
-    return p === 'color' || (l.type === 'text' && ['font', 'size', 'textstyle'].includes(p));
+    return p === 'color' || (p === 'line' && l.type === 'shape' && !!l.stroke) || (l.type === 'text' && ['font', 'size', 'textstyle'].includes(p));
   };
 
   let barFor: string | null | undefined;
@@ -346,12 +355,13 @@ export async function renderEditor(root: HTMLElement, id: string, goHome: () => 
       case 'layout': layoutFor = frame; return layoutTray(ed, frame, memo('layout'), () => { panelKey = ''; update(); }, () => openLayouts(frame));
       case 'shapes': {
         const tint = gridAt(ed.doc, frame) ? '#FFFFFF' : '#FF4B2B';
-        return {
-          el: h('div', { class: 'panel-row' }, ...SHAPES.map((s) => {
-            const c = h('canvas', { width: 88, height: 88 }), x = c.getContext('2d')!, k = 68 / Math.max(s.w, s.h);
-            x.translate(44, 44);
+        return tabTray(SHAPE_GROUPS.map((g) => ({
+          id: g.id, label: g.label,
+          body: () => ({ el: h('div', { class: 'panel-row' }, ...g.shapes.map((s) => {
+            const c = h('canvas', { width: 132, height: 132 }), x = c.getContext('2d')!, k = 108 / Math.max(s.w, s.h);
+            x.translate(66, 66);
             x.scale(k, k);
-            drawLayer(x, { ...newShape(ed.doc, s, 0, INK), x: 0, y: 0, ...(s.stroke ? { stroke: s.stroke * 1.8 } : {}) }, null);
+            drawLayer(x, { ...newShape(ed.doc, s, 0, INK), x: 0, y: 0, ...(s.stroke ? { stroke: s.stroke * 1.35 } : {}) }, null);
             return h('button', {
               type: 'button', class: 'shape-chip', aria: { label: s.name },
               onclick: () => {
@@ -360,9 +370,12 @@ export async function renderEditor(root: HTMLElement, id: string, goHome: () => 
                 ed.select(n.id);
               },
             }, c);
-          })),
-          sync: () => undefined,
-        };
+          })) }),
+        })), memo('shapes').start, memo('shapes').onTab);
+      }
+      case 'line': {
+        const px = (x: ShapeLayer) => (x.stroke ?? 0) * (x.w / (x.vw ?? x.w));
+        return slider({ label: 'Tloušťka čáry', min: 2, max: 60, zero: 10, fmt: (v) => String(Math.round(v)), commit, get: () => px(ed.layer as ShapeLayer), set: (v) => ed.patch(l!.id, (x) => ({ ...x, stroke: (v * ((x as ShapeLayer).vw ?? 1)) / (x as ShapeLayer).w }) as ShapeLayer) });
       }
       case 'color':
         return colorRow(() => (ed.layer as TextLayer | null)?.color ?? '#000000',
@@ -543,6 +556,7 @@ export async function renderEditor(root: HTMLElement, id: string, goHome: () => 
 
   function cleanup(): void {
     off();
+    unwait();
     offSaving();
     clearTimeout(saveTimer);
     saveNote?.close();

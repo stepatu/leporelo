@@ -16,15 +16,16 @@ const lastSize = (): number => {
  */
 export function exportSheet(doc: Doc, name: string, onReel: (r: { sec: number; cut: Cut }) => void, busy: (on: boolean) => void): void {
   let mode: 'frames' | 'reel' = doc.kind === 'reel' ? 'reel' : 'frames', reel = doc.reel ?? REEL_DEFAULT;
-  let stop = new AbortController(), began = 0;
+  let stop = new AbortController(), began = 0, running = false;
   const urls: string[] = [];
   const drop = () => { urls.splice(0).forEach((u) => URL.revokeObjectURL(u)); };
   const body = h('div', { class: 'export' });
-  sheet('Export', [body], { onClose: () => { stop.abort(); drop(); busy(false); } });
+  sheet('Export', [body], { onClose: () => { stop.abort(); drop(); busy(false); }, locked: () => running });
   const video = Array.from({ length: doc.frames }, (_, i) => hasVideo(doc, i)), clips = video.filter(Boolean).length;
   choose();
 
   function choose(): void {
+    running = false;
     drop();
     let width = lastSize();
     const cards = SIZES.map((s) => h('button', { type: 'button', class: 'size-card', onclick: () => { width = s.w; mark(); } },
@@ -72,6 +73,7 @@ export function exportSheet(doc: Doc, name: string, onReel: (r: { sec: number; c
     return { text, meter, hint };
   }
   function failed(e: unknown): void {
+    running = false;
     console.warn(e);
     body.replaceChildren(
       ...(e instanceof Notice ? [h('p', { class: 'lead' }, e.message)] : [
@@ -84,6 +86,7 @@ export function exportSheet(doc: Doc, name: string, onReel: (r: { sec: number; c
   function runReel(width: number): void {
     stop = new AbortController();
     began = performance.now();
+    running = true;
     const { signal } = stop, { text, meter, hint } = progress('Připravuji Reel');
     busy(true);
     dropPlayers();
@@ -97,6 +100,7 @@ export function exportSheet(doc: Doc, name: string, onReel: (r: { sec: number; c
   function run(width: number): void {
     stop = new AbortController();
     began = performance.now();
+    running = true;
     const { signal } = stop, { text, meter, hint } = progress('Připravuji snímky');
     hint.hidden = !clips;
     let least = width;
@@ -116,6 +120,7 @@ export function exportSheet(doc: Doc, name: string, onReel: (r: { sec: number; c
   }
 
   function finish(files: File[], width: number): void {
+    running = false;
     const empty = doc.layers.filter((l) => l.type === 'photo' && !l.asset).length, share = canShare(files), one = files.length === 1 && files[0].name.endsWith('-reel.mp4');
     const o = one ? { w: width, h: (width * 16) / 9 } : outSize(doc, width);
     const mb = files.reduce((s, f) => s + f.size, 0) / 1e6;

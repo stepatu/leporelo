@@ -83,15 +83,16 @@ export class Stage {
   private anim: { x0: number; z0: number; x1: number; z1: number; t0: number } | null = null;
   private even = false;
 
-  constructor(private canvas: HTMLCanvasElement, private ed: EditorState, private ev: StageEvents) {
+  /** `pad` leží nad plátnem a přijímá dotyky */
+  constructor(private canvas: HTMLCanvasElement, private pad: HTMLElement, private ed: EditorState, private ev: StageEvents) {
     this.ctx = canvas.getContext('2d')!;
     this.view.y = frameH(ed.doc.ratio) / 2;
-    canvas.addEventListener('pointerdown', this.onDown);
-    canvas.addEventListener('pointermove', this.onMove);
-    canvas.addEventListener('pointerup', this.onUp);
-    canvas.addEventListener('pointercancel', this.onUp);
-    canvas.addEventListener('click', this.onClick);
-    canvas.addEventListener('wheel', this.onWheel, { passive: false });
+    pad.addEventListener('pointerdown', this.onDown);
+    pad.addEventListener('pointermove', this.onMove);
+    pad.addEventListener('pointerup', this.onUp);
+    pad.addEventListener('pointercancel', this.onUp);
+    pad.addEventListener('click', this.onClick);
+    pad.addEventListener('wheel', this.onWheel, { passive: false });
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(canvas);
     document.addEventListener('close', this.wake, true);
@@ -298,7 +299,7 @@ export class Stage {
   private plusBox(): { x: number; y: number; w: number; h: number } | null {
     if (this.ed.doc.frames >= MAX_FRAMES) return null;
     const o = this.toScreen({ x: stripW(this.ed.doc), y: 0 }), h = frameH(this.ed.doc.ratio) * this.view.z;
-    return { x: o.x + 9, y: o.y, w: 60, h };
+    return { x: o.x + 4, y: o.y, w: 62, h };
   }
   private blank(f: number): boolean {
     const doc = this.ed.doc;
@@ -315,7 +316,7 @@ export class Stage {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     if (this.fingers.size >= 2) return;
     if (this.writing) { e.preventDefault(); this.ev.onWriteEnd(); return; }
-    try { this.canvas.setPointerCapture(e.pointerId); } catch { /* prst už je pryč */ }
+    try { this.pad.setPointerCapture(e.pointerId); } catch { /* prst už je pryč */ }
     this.anim = null;
     clearTimeout(this.holdTimer);
     const p = this.local(e);
@@ -758,7 +759,7 @@ export class Stage {
 
   /** Výzva na prázdném snímku; v exportu není. */
   private drawInvite(i: number, FH: number): void {
-    const { ctx } = this, x = (i + 0.5) * FRAME_W, y = FH / 2, z = this.view.z;
+    const { ctx } = this, x = (i + 0.5) * FRAME_W, y = FH * 0.66, z = this.view.z; // níž, ať na to dosáhne palec
     this.drawPlus({ x, y, w: FRAME_W, h: FH } as PhotoLayer);
     if (z * FRAME_W < 150) return;
     ctx.font = `600 ${15 / z}px "Svenk Grotesk", sans-serif`;
@@ -817,18 +818,16 @@ export class Stage {
     }
     const p = this.plusBox();
     if (p && p.x < this.W) {
-      ctx.strokeStyle = ink(0.55);
-      ctx.lineWidth = 1.5;
-      ctx.setLineDash([5, 5]);
-      ctx.beginPath(); ctx.roundRect(p.x, p.y + 1, p.w, p.h - 2, 6); ctx.stroke();
-      ctx.setLineDash([]);
-      const c = { x: p.x + 14, y: (o.y + end.y) / 2 };
-      ctx.fillStyle = INK;
-      ctx.beginPath(); ctx.roundRect(p.x, c.y - 26, 30, 52, 6); ctx.fill();
-      ctx.strokeStyle = '#FFFFFF';
-      ctx.lineWidth = 2;
+      // náznak dalšího snímku a na něm stejné bílé tlačítko, jako má záložka pod snímkem
+      const c = { x: p.x + p.w / 2, y: (o.y + end.y) / 2 }, r = 21;
+      ctx.fillStyle = ink(0.07);
+      ctx.beginPath(); ctx.roundRect(p.x, p.y, p.w, p.h, [0, 10, 10, 0]); ctx.fill();
+      ctx.fillStyle = PAPER;
+      ctx.beginPath(); ctx.arc(c.x, c.y, r, 0, 7); ctx.fill();
+      ctx.strokeStyle = ACCENT;
+      ctx.lineWidth = 2.25;
       ctx.lineCap = 'round';
-      ctx.beginPath(); ctx.moveTo(c.x - 7, c.y); ctx.lineTo(c.x + 7, c.y); ctx.moveTo(c.x, c.y - 7); ctx.lineTo(c.x, c.y + 7); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(c.x - 7.5, c.y); ctx.lineTo(c.x + 7.5, c.y); ctx.moveTo(c.x, c.y - 7.5); ctx.lineTo(c.x, c.y + 7.5); ctx.stroke();
     }
   }
 

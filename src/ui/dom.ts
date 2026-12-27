@@ -53,14 +53,67 @@ export function toast(msg: string, opts: { action?: string; onAction?: () => voi
 }
 
 /**
- * Panel vysunutý zdola. Používá <dialog>, takže zbytek stránky je neaktivní
- * a Esc nebo klepnutí mimo ho zavře.
+ * Zavření panelu tažením dolů. Za hlavičku kdykoli, za obsah jen když je odrolovaný úplně
+ * nahoru; jinak by se nedalo rolovat. Rozhoduje se hned při prvním pohybu, protože jakmile
+ * iOS začne rolovat, už mu to stránka nevezme.
  */
-export function sheet(title: string, body: Node[], opts: { full?: boolean; onClose?: () => void } = {}) {
-  const dlg = h('dialog', { class: `sheet${opts.full ? ' sheet-full' : ''}`, aria: { label: title } },
-    h('div', { class: 'sheet-in' },
-      h('header', { class: 'sheet-head' }, h('h2', null, title), iconButton('close', 'Zavřít', () => close())),
-      h('div', { class: 'sheet-body' }, ...body)));
+function dragToClose(dlg: HTMLDialogElement, panel: HTMLElement, close: () => void, locked: () => boolean): void {
+  let from: { x: number; y: number } | null = null, drag = false, dy = 0, last = { y: 0, t: 0 }, speed = 0;
+  const free = (e: TouchEvent) => {
+    const el = e.target as HTMLElement;
+    if (e.touches.length > 1 || !panel.contains(el) || el.closest('input, textarea, [data-drag]')) return false;
+    for (let x: HTMLElement | null = el; x && x !== dlg; x = x.parentElement) if (x.scrollTop > 0) return false;
+    return true;
+  };
+  const move = (y: number, ease = '') => {
+    panel.style.transition = ease;
+    panel.style.transform = y ? `translateY(${y}px)` : '';
+    dlg.style.setProperty('--dim', String(Math.max(0, 1 - y / panel.offsetHeight)));
+  };
+  dlg.addEventListener('touchstart', (e) => {
+    from = free(e) ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null;
+    drag = false;
+    speed = 0;
+  }, { passive: true });
+  dlg.addEventListener('touchmove', (e) => {
+    if (!from) return;
+    const p = e.touches[0], mx = p.clientX - from.x, my = p.clientY - from.y;
+    if (!drag) {
+      if (!mx && !my) return;
+      if (my <= Math.abs(mx) || !e.cancelable) { from = null; return; }
+      drag = true;
+      panel.style.animation = 'none';
+      last = { y: p.clientY, t: e.timeStamp };
+    }
+    e.preventDefault();
+    if (e.timeStamp > last.t) { speed = (p.clientY - last.y) / (e.timeStamp - last.t); last = { y: p.clientY, t: e.timeStamp }; }
+    // rozdělaná práce se nedá zavřít omylem, panel jen pruží
+    dy = Math.max(0, my) * (locked() ? 0.18 : 1);
+    move(dy);
+  }, { passive: false });
+  const end = (e: TouchEvent) => {
+    if (!drag) return;
+    drag = false;
+    from = null;
+    const flick = speed > 0.5 && e.timeStamp - last.t < 90 && dy > 20;
+    if (e.type === 'touchend' && !locked() && (flick || dy > Math.min(140, panel.offsetHeight * 0.3))) {
+      move(panel.offsetHeight, 'transform .2s ease-in');
+      setTimeout(close, 190);
+    } else move(0, 'transform .24s cubic-bezier(.2, .8, .3, 1)');
+  };
+  dlg.addEventListener('touchend', end);
+  dlg.addEventListener('touchcancel', end);
+}
+
+/**
+ * Panel vysunutý zdola. Používá <dialog>, takže zbytek stránky je neaktivní
+ * a Esc, klepnutí mimo nebo stažení dolů ho zavře. `locked` = právě ne.
+ */
+export function sheet(title: string, body: Node[], opts: { full?: boolean; onClose?: () => void; locked?: () => boolean } = {}) {
+  const panel = h('div', { class: 'sheet-in' },
+    h('header', { class: 'sheet-head' }, h('h2', null, title), iconButton('close', 'Zavřít', () => close())),
+    h('div', { class: 'sheet-body' }, ...body));
+  const dlg = h('dialog', { class: `sheet${opts.full ? ' sheet-full' : ''}`, aria: { label: title } }, panel), locked = opts.locked ?? (() => false);
   const close = () => { if (dlg.open) dlg.close(); };
   dlg.addEventListener('close', () => {
     const box = dlg.querySelector('#toasts');
@@ -68,7 +121,8 @@ export function sheet(title: string, body: Node[], opts: { full?: boolean; onClo
     dlg.remove();
     opts.onClose?.();
   });
-  dlg.addEventListener('click', (e) => { if (e.target === dlg) close(); });
+  dlg.addEventListener('click', (e) => { if (e.target === dlg && !locked()) close(); });
+  dragToClose(dlg, panel, close, locked);
   document.body.append(dlg);
   dlg.showModal();
   // žádné tlačítko nemá po otevření svítit jako zaostřené

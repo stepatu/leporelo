@@ -106,8 +106,9 @@ export interface TextLayer extends Base {
   wrap: number | null;
   /** podklad: jeden blok, nebo pás pod každým řádkem; `r` je zaoblení 0–1 */
   bg?: { kind: 'blok' | 'radky'; c: string; op: number; r: number };
-  /** stín 0–1 */
+  /** stín 0–1 a jeho barva; světlá dělá záři kolem písmen */
   sh?: number;
+  shc?: string;
 }
 
 export interface ShapeLayer extends Base {

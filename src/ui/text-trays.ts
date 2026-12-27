@@ -38,5 +38,7 @@ export function textStyleTray(get: () => TextLayer, set: (c: Partial<TextLayer>)
     { id: 'kryti', label: 'Krytí', body: () => slider({ label: 'Krytí podkladu', min: 0.1, max: 1, step: 0.01, zero: 1, fmt: (v) => `${Math.round(v * 100)}\u00a0%`, commit, get: () => base().op, set: (op) => set({ bg: { ...base(), op } }) }) },
     { id: 'rohy', label: 'Rohy', body: () => slider({ label: 'Rohy podkladu', min: 0, max: 1, step: 0.01, fmt: (v) => String(Math.round(v * 100)), commit, get: () => base().r, set: (r) => set({ bg: { ...base(), r } }) }) },
     { id: 'stin', label: 'Stín', body: () => slider({ label: 'Stín textu', min: 0, max: 1, step: 0.01, fmt: (v) => String(Math.round(v * 100)), commit, get: () => get()?.sh ?? 0, set: (v) => set({ sh: v || undefined }) }) },
+    // s barvou se stín rovnou zapne, jinak by výběr nic neudělal
+    { id: 'barva-stinu', label: 'Barva stínu', body: () => colorRow(() => get()?.shc ?? '#000000', (shc) => set({ shc, sh: get()?.sh || 0.6 }), commit) },
   ], memo.start, memo.onTab);
 }

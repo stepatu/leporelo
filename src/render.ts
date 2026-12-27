@@ -8,7 +8,7 @@ import { drawEffects } from './effects';
 import { cssFont, fontDef } from './fonts';
 import { layoutText } from './text';
 import { ink, TINTS } from './theme';
-import { coverScale, frameH, FRAME_W, type Doc, type Layer, type PhotoLayer, type ShapeLayer, type TextLayer } from './model';
+import { coverScale, frameH, FRAME_W, isDark, type Doc, type Layer, type PhotoLayer, type ShapeLayer, type TextLayer } from './model';
 
 /** Obrázek videa se kreslí sám, protože zná své otočení. */
 export interface Frame { draw(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number): void }
@@ -28,10 +28,14 @@ export function sizeOf(l: Layer): { w: number; h: number } {
   return { w: (t.w + 2 * PAD_X * p) * l.size, h: (t.h + 2 * PAD_Y * p) * l.size };
 }
 
+/** Světlý stín se nepokládá pod písmo, ale svítí rovnoměrně kolem něj. */
+const glows = (l: TextLayer): boolean => !!l.sh && !!l.shc && !isDark(l.shc);
+const rgba = (hex: string, a: number): string => `rgba(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join()},${a})`;
+
 /** Viditelné ohraničení včetně stínu a tloušťky čáry. */
 export function layerBounds(l: Layer): Box {
   const { w, h } = sizeOf(l);
-  const m = l.type === 'photo' ? (l.sh ? SHADOW * 1.6 : 0) : l.type === 'shape' && l.stroke ? l.stroke : l.type === 'text' ? l.size * 0.3 : 0;
+  const m = l.type === 'photo' ? (l.sh ? SHADOW * 1.6 : 0) : l.type === 'shape' && l.stroke ? l.stroke : l.type === 'text' ? l.size * (glows(l) ? 0.75 : 0.3) : 0;
   return boundsOf(l, w + 2 * m, h + 2 * m);
 }
 
@@ -141,9 +145,10 @@ function drawText(ctx: Ctx, l: TextLayer): void {
   const t = layoutText(l), k = scaleOf(ctx), W = t.w * l.size, top = (-t.h * l.size) / 2;
   const at = (lw: number) => (l.align === 'left' ? -W / 2 : l.align === 'right' ? W / 2 - lw : -lw / 2);
   const shade = () => {
-    ctx.shadowColor = `rgba(0,0,0,${0.2 + 0.6 * l.sh!})`;
-    ctx.shadowBlur = l.size * (0.05 + 0.3 * l.sh!) * k; // stín se nezvětšuje s transformací
-    ctx.shadowOffsetY = l.size * 0.05 * l.sh! * k;
+    const glow = glows(l), s = l.sh!;
+    ctx.shadowColor = rgba(l.shc ?? '#000000', glow ? 0.5 + 0.5 * s : 0.2 + 0.6 * s);
+    ctx.shadowBlur = l.size * (glow ? 0.12 + 0.45 * s : 0.05 + 0.3 * s) * k; // stín se nezvětšuje s transformací
+    ctx.shadowOffsetY = glow ? 0 : l.size * 0.05 * s * k;
   };
   if (l.bg) {
     ctx.save();
@@ -164,7 +169,8 @@ function drawText(ctx: Ctx, l: TextLayer): void {
   ctx.textBaseline = 'alphabetic';
   ctx.textAlign = 'left';
   if (l.sh && !l.bg) shade();
-  t.lines.forEach((line, i) => {
+  // záře jedním tahem je na fotce slabá, proto dvakrát
+  for (let pass = glows(l) && !l.bg ? 2 : 1; pass; pass--) t.lines.forEach((line, i) => {
     ctx.fillText(line.t, at(line.w * l.size), top + (i + 0.5) * t.lh * l.size + (t.cap * l.size) / 2);
   });
 }
@@ -173,7 +179,7 @@ const paths = new Map<string, Path2D>();
 function path2d(d: string): Path2D {
   let p = paths.get(d);
   if (!p) {
-    if (paths.size > 60) paths.clear();
+    if (paths.size > 200) paths.clear();
     paths.set(d, (p = new Path2D(d)));
   }
   return p;
