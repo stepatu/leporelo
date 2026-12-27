@@ -1,5 +1,5 @@
 import { loadFont } from '../fonts';
-import { FRAME_GROUPS, FRAMES } from '../frames';
+import { DATE_STYLES, dateText, FRAME_GROUPS, FRAMES } from '../frames';
 import { drawLayer } from '../render';
 import { applyLook, drawnLook, isGrey, FILTERS } from '../adjust';
 import { layerPic, preview } from '../assets';
@@ -216,12 +216,20 @@ export function frameTray(get: () => PhotoLayer, set: (c: Partial<PhotoLayer>) =
       },
     })),
     { id: 'datum', label: 'Datum', body: () => {
-      const day = h('input', { type: 'date', class: 'field field-date', aria: { label: 'Datum na fotce' }, onchange: () => { if (day.value) { set({ date: day.value }); commit(); } } });
-      const s = segmented<'ne' | 'ano'>('Datum v rohu fotky', [{ v: 'ne', t: 'Bez\u00a0data' }, { v: 'ano', t: 'S\u00a0datem' }], get().date ? 'ano' : 'ne', (v) => {
-        // číslice se smí kreslit až s načteným písmem
-        void loadFont('stroj').then(() => { set({ date: v === 'ano' ? get().date ?? today() : undefined }); commit(); });
-      });
-      return { el: h('div', { class: 'panel-row' }, s.el, day), sync: () => { const d = get()?.date; s.set(d ? 'ano' : 'ne'); day.hidden = !d; if (d) day.value = d; } };
+      // číslice se smí kreslit až s načteným písmem
+      const put = (c: Partial<PhotoLayer>) => void loadFont('stroj').then(() => { set(c); commit(); });
+      const off = h('button', { type: 'button', class: 'date-chip', onclick: () => put({ date: undefined }) }, 'Bez');
+      const chips = DATE_STYLES.map((dateAs) => h('button', { type: 'button', class: 'date-chip date-lit', onclick: () => put({ date: get().date ?? today(), dateAs }) }));
+      const day = h('input', { type: 'date', aria: { label: 'Datum na fotce' }, onchange: () => { if (day.value) put({ date: day.value, dateAs: get().dateAs ?? (get().date ? 'rmd' : 'dmr') }); } });
+      return {
+        el: h('div', { class: 'panel-row' }, off, h('label', { class: 'date-pick' }, icon('calendar', 22), day), ...chips),
+        sync: () => {
+          const { date, dateAs = 'rmd' } = get() ?? {}, d = date ?? today();
+          off.setAttribute('aria-pressed', String(!date));
+          chips.forEach((c, i) => { c.textContent = dateText(d, DATE_STYLES[i]); c.setAttribute('aria-pressed', String(!!date && dateAs === DATE_STYLES[i])); });
+          day.value = d;
+        },
+      };
     } },
     { id: 'sirka', label: 'Šířka', body: () => slider({ label: 'Šířka rámečku', min: 0.4, max: 2, step: 0.05, zero: 1, fmt: (v) => `${Math.round(v * 100)}\u00a0%`, commit, get: () => get()?.frm?.k ?? 1, set: (k) => { const f = get()?.frm; if (f) set({ frm: { ...f, k } }); } }) },
   ], FRAMES.find((f) => f.id === get().frm?.id)?.group ?? memo.start, memo.onTab, [{ label: 'Použít na všechny fotky', run: toAll }]);

@@ -55,6 +55,7 @@ export const icons = {
   sound: '<path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500H4Z"/><path d="M15.500 9a4.200 4.200 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11"/>',
   mute: '<path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500H4Z"/><path d="m16 9.500 5 5M21 9.500l-5 5"/>',
   frame: '<rect x="3" y="4" width="18" height="16" rx="1.500"/><rect x="6.500" y="8" width="11" height="8"/><path d="M6 6h.01M10 6h.01M14 6h.01M18 6h.01M6 18h.01M10 18h.01M14 18h.01M18 18h.01"/>',
+  calendar: '<rect x="3.500" y="5" width="17" height="15.500" rx="2"/><path d="M3.500 9.500h17M8 3v4M16 3v4"/><path d="M8 13.500h.01M12 13.500h.01M16 13.500h.01M8 17h.01M12 17h.01"/>',
   zones: '<rect x="6" y="2.500" width="12" height="19" rx="2"/><path d="M6 6.500h12M6 16h12" stroke-dasharray="2 2"/><circle cx="15.500" cy="13" r=".9" fill="currentColor"/><path d="M8.500 19h4"/>',
   reel: '<rect x="3.500" y="3.500" width="17" height="17" rx="3"/><path d="M3.500 8.500h17M8 3.500l2.500 5M13.500 3.500l2.500 5"/><path d="m10.500 12 4 2.500-4 2.500Z" fill="currentColor"/>',
   dropper: '<path d="m13 6.500 4.500 4.500M11.500 8 5 14.500 4 20l5.500-1L16 12.500M14.500 5l1.300-1.300a2.300 2.300 0 0 1 3.300 0l1.200 1.200a2.300 2.300 0 0 1 0 3.300L19 9.500"/>',

@@ -1,5 +1,5 @@
 import { edgeId, edgeOf } from '../../src/edges';
-import { edgeAround, FRAMES, paneOf } from '../../src/frames';
+import { DATE_STYLES, dateText, edgeAround, FRAMES, paneOf } from '../../src/frames';
 import { describe, expect, it } from 'vitest';
 import { applyLook, cleanAdjust, curves, drawnLook, FILTERS, needsPixels, upgradeLook } from '../../src/adjust';
 import { blurPixels, workSize } from '../../src/develop';
@@ -259,6 +259,10 @@ describe('rámečky k fotkám', () => {
     expect(a.h - b.h).toBeGreaterThan(90);
     expect(edgeAround({ ...l, bw: 50 })).toBe(50);
     expect(edgeAround({ w: 900, h: 600, bw: 50 })).toBe(0);
+  });
+  it('datum umí tři podoby, evropsky den první', () => {
+    expect(DATE_STYLES.map((s) => dateText('2026-12-27', s))).toEqual(["27 12 '26", '27 12 2026', "'26 12 27"]);
+    expect(dateText('2005-01-09')).toBe("'05 01 09");
   });
   it('datum z dřívějška se převede z rámečku na samostatný údaj', () => {
     const d = normalize({ ...emptyDoc('3:4', 1), layers: [{ ...newPhoto('a', 100, 100), frm: { id: 'datum', k: 1, n: 261227 } }] }), l = d.layers[0] as PhotoLayer;

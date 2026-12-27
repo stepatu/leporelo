@@ -1,10 +1,8 @@
-import { paneOf, type PhotoFrame } from './frames';
+import { paneOf, type DateStyle, type PhotoFrame } from './frames';
 
 /**
  * Datový model. Všechny souřadnice jsou v „jednotkách plátna“:
- * jeden snímek je vždy 1080 jednotek široký, takže import { paneOf, type PhotoFrame } from './frames';
-
-export je 1:1 s pixely.
+ * jeden snímek je vždy 1080 jednotek široký, takže export je 1:1 s pixely.
  * Dokument se nikdy nemění na místě – každá úprava vrací nový objekt,
  * díky tomu je historie (zpět/znovu) jen seznam referencí.
  */
@@ -72,6 +70,7 @@ export interface PhotoLayer extends Base {
   frm?: PhotoFrame;
   /** datum svítící v rohu fotky, RRRR-MM-DD */
   date?: string;
+  dateAs?: DateStyle;
   /** video místo fotky; `asset` pak nese i jeho náhled */
   video?: VideoClip;
   /** mřížka, do které fotka patří; pozici a velikost pak určuje ona */

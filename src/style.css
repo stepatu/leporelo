@@ -300,7 +300,12 @@ input[type="range"]::-moz-range-thumb { width: 20px; height: 20px; border-radius
 /* jen pro čtečku: název je na dlaždici vidět z obrázku */
 .frame-chip span, .tool-done span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-.field-date { flex: none; width: auto; min-width: 150px; }
+.date-chip { flex: none; height: 48px; padding: 0 14px; border-radius: 10px; background: var(--paper); font-weight: 600; white-space: nowrap; }
+.date-lit { font: 700 15px "Svenk Stroj", monospace; color: #ff9a3c; }
+.date-chip[aria-pressed="true"] { background: var(--pick); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.date-pick { position: relative; flex: none; width: 48px; height: 48px; display: grid; place-items: center; border-radius: 10px; background: var(--paper); }
+.date-pick input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
+.date-pick:focus-within { outline: 2px solid var(--accent); }
 
 .export-go { display: grid; gap: 10px; }
 .export-go .note { margin: 0 2px 8px; }

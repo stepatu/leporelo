@@ -443,8 +443,8 @@ export async function renderEditor(root: HTMLElement, id: string, goHome: () => 
         });
       case 'frame':
         return frameTray(photoNow, (ch) => ed.patch(l!.id, (x) => clampCrop({ ...(x as PhotoLayer), ...ch })), commit, memo('frame'), () => {
-          const { frm, date } = photoNow();
-          ed.apply({ ...ed.doc, layers: ed.doc.layers.map((x) => (x.type === 'photo' && x.asset ? clampCrop({ ...x, frm, date }) : x)) });
+          const { frm, date, dateAs } = photoNow();
+          ed.apply({ ...ed.doc, layers: ed.doc.layers.map((x) => (x.type === 'photo' && x.asset ? clampCrop({ ...x, frm, date, dateAs }) : x)) });
           toast(frm || date ? 'Rámeček mají teď všechny fotky' : 'Rámečky jsou pryč ze všech fotek', { action: 'Vrátit', onAction: () => ed.undo() });
         });
       case 'position': return positionTray(ed, stage);

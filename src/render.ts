@@ -131,7 +131,7 @@ function drawPhoto(ctx: Ctx, l: PhotoLayer, pic: Pic, slots: boolean, flat?: Fla
     ctx.stroke();
   }
   if (cut) ctx.restore();
-  if (l.date && !empty) drawDate(ctx, p ?? { x: 0, y: 0, w: l.w - 2 * (l.bw ?? 0), h: l.h - 2 * (l.bw ?? 0) }, l.date);
+  if (l.date && !empty) drawDate(ctx, p ?? { x: 0, y: 0, w: l.w - 2 * (l.bw ?? 0), h: l.h - 2 * (l.bw ?? 0) }, l.date, l.dateAs);
 }
 
 /** Kresbička krajiny v prázdném rámečku, ať je šablona čitelná i bez fotek. */
