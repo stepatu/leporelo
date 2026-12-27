@@ -26,20 +26,21 @@ export const FILTERS: Filter[] = [
   { id: 'pastel', name: 'Pastel', look: { bri: 0.22, con: -0.12, sat: -0.12, lo: 0.25, hi: -0.1, fade: 0.3, gr: 0.18 }, tone: [-0.016, 0.024, 0.03, 0.014, 0.012, 0.014] },
   { id: 'dia', name: 'Diapozitiv', look: { con: 0.36, sat: 0.4, lo: -0.06, tmp: 0.04, gr: 0.14, dust: 0.12 }, tone: [0, 0, 0.012, 0.01, 0, 0] },
   // večer, pódium a kino
-  { id: 'noc800', name: 'Noc 800', look: { tmp: -0.24, con: 0.14, lo: 0.28, hi: -0.24, sat: 0.04, fade: 0.2, gr: 0.5 }, tone: [-0.02, 0, 0.06, 0.05, -0.004, 0.004] },
+  { id: 'noc800', name: 'Noc 800', look: { tmp: -0.24, con: 0.14, lo: 0.28, hi: -0.24, sat: 0.04, fade: 0.2, gr: 0.5, grs: 0.5 }, tone: [-0.02, 0, 0.06, 0.05, -0.004, 0.004] },
   { id: 'kino', name: 'Kino', look: { con: 0.16, sat: -0.12, lo: 0.14, hi: -0.25, fade: 0.32, gr: 0.2, vig: 0.15 }, tone: [-0.045, 0.01, 0.045, 0.05, 0.012, -0.045] },
   // opotřebovaný analog
   { id: 'analog', name: 'Analog', look: { con: 0.12, fade: 0.55, sat: -0.1, tmp: 0.2, gr: 0.44, dust: 0.22, leak: 0.42, vig: 0.2 }, tone: [0.02, 0, 0.035, 0.03, 0.01, -0.04] },
   { id: 'prosvit', name: 'Prosvit', look: { fade: 0.3, sat: 0.08, tmp: 0.12, gr: 0.25, leak: 0.85 }, tone: [0.02, 0, 0.02, 0.03, 0.01, -0.02] },
+  { id: 'cesty', name: 'Z cest', look: { bri: 0.05, con: 0.18, sat: 0.08, tmp: 0.07, hi: -0.2, lo: 0.06, fade: 0.14, gr: 0.5, grs: 0.1 }, tone: [-0.03, 0.014, 0.01, 0.045, 0.006, 0.006] },
   { id: 'vintage', name: 'Vintage', look: { con: 0.1, fade: 0.8, sat: -0.34, tmp: 0.42, gr: 0.5, scr: 0.36, dust: 0.4, vig: 0.42 }, tone: [0.03, 0.01, 0, 0.03, 0.016, -0.05] },
-  { id: 'archiv', name: 'Archiv', look: { sat: -1, con: 0.32, fade: 0.5, gr: 0.65, scr: 0.62, dust: 0.6, vig: 0.55 } },
+  { id: 'archiv', name: 'Archiv', look: { sat: -1, con: 0.32, fade: 0.5, gr: 0.65, grs: 0.6, scr: 0.62, dust: 0.6, vig: 0.55 } },
   // čisté
   { id: 'jasna', name: 'Jasná', look: { bri: 0.22, con: 0.1, lo: 0.3, sat: 0.08 } },
   { id: 'syta', name: 'Sytá', look: { con: 0.3, sat: 0.34, lo: 0.08 } },
   { id: 'tepla', name: 'Teplá', look: { tmp: 0.42, con: 0.08, sat: 0.08, bri: 0.05 } },
   { id: 'chladna', name: 'Chladná', look: { tmp: -0.4, con: 0.12, sat: -0.06 } },
   { id: 'cb', name: 'Černobílá', look: { sat: -1, con: 0.16 } },
-  { id: 'cbzrno', name: 'ČB 400', look: { sat: -1, con: 0.36, lo: 0.1, hi: -0.1, fade: 0.12, gr: 0.6, vig: 0.15 } },
+  { id: 'cbzrno', name: 'ČB 400', look: { sat: -1, con: 0.36, lo: 0.1, hi: -0.1, fade: 0.12, gr: 0.6, grs: 0.45, vig: 0.15 } },
   { id: 'cbh', name: 'Uhel', look: { sat: -1, con: 0.62, lo: -0.2, vig: 0.4, gr: 0.3 } },
 ];
 const byId = new Map(FILTERS.map((f) => [f.id, f]));
@@ -58,7 +59,7 @@ export function upgradeLook(l: PhotoLayer): PhotoLayer {
 
 const COLORS: (keyof Adjust)[] = ['bri', 'con', 'sat', 'tmp', 'hi', 'lo', 'fade'];
 const DRAWN: (keyof Adjust)[] = ['vig', 'gr', 'scr', 'dust', 'leak'];
-const KEYS: (keyof Adjust)[] = [...COLORS, ...DRAWN, 'blur'];
+const KEYS: (keyof Adjust)[] = [...COLORS, ...DRAWN, 'blur', 'grs'];
 
 export const cleanAdjust = (a: Adjust): Adjust | undefined => {
   const out: Adjust = {};
@@ -81,12 +82,17 @@ export const lookKey = (l: Look): string =>
   `${l.flt?.id ?? ''}:${(l.flt?.k ?? 0).toFixed(3)}|${[...COLORS, 'blur' as const].map((k) => (l.adj?.[k] ?? 0).toFixed(3)).join()}`;
 
 /** Kreslené efekty filtru (podle intenzity) a ruční dohromady. */
+/** Černobílá fotka má mít i zrno bez barev. */
+export const isGrey = (l: Look): boolean => (filterById(l.flt?.id)?.look.sat ?? 0) * (l.flt?.k ?? 0) + (l.adj?.sat ?? 0) <= -0.85;
+
 export function drawnLook(l: Look): Adjust | undefined {
   const f = filterById(l.flt?.id), k = l.flt?.k ?? 0, out: Adjust = {};
   for (const e of DRAWN) {
     const v = Math.min(1, (l.adj?.[e] ?? 0) + (f?.look[e] ?? 0) * k);
     if (v > 0.004) out[e] = v;
   }
+  const size = l.adj?.grs ?? f?.look.grs;
+  if (out.gr && size !== undefined) out.grs = size;
   return Object.keys(out).length ? out : undefined;
 }
 

@@ -1,5 +1,7 @@
-import { applyLook, drawnLook, FILTERS } from '../adjust';
-import { preview } from '../assets';
+import { FRAME_GROUPS, FRAMES } from '../frames';
+import { drawLayer } from '../render';
+import { applyLook, drawnLook, isGrey, FILTERS } from '../adjust';
+import { layerPic, preview } from '../assets';
 import type { EditorState } from '../editor-state';
 import { catalog, framePhotos, gridAt, layoutFrame, leaves, MAX_CELLS, parse, sameLayout, setGrid } from '../grid';
 import { drawEffects } from '../effects';
@@ -65,7 +67,7 @@ export function layoutTray(ed: EditorState, frame: number, memo: Memo, redraw: (
     run: () => {
       const g = gridAt(ed.doc, frame)!, r = cells()[0]?.r;
       let d = { ...ed.doc, layers: ed.doc.layers.map((l) => (l.type === 'photo' && l.grid ? { ...l, r } : l)) };
-      for (const x of ed.doc.grids) d = setGrid(d, { ...x, gap: g.gap, margin: g.margin });
+      for (const x of ed.doc.grids) d = setGrid(d, { ...x, gap: g.gap, margin: g.margin, pad: g.pad });
       ed.apply(d);
       toast('Mezery, okraj a rohy mají teď všechny snímky', { action: 'Vrátit', onAction: () => ed.undo() });
     },
@@ -74,20 +76,20 @@ export function layoutTray(ed: EditorState, frame: number, memo: Memo, redraw: (
 
 // ---------- barevné úpravy ----------
 
-type Param = { id: keyof Adjust; label: string; min: number };
+type Param = { id: keyof Adjust; label: string; min: number; zero?: number };
 const PARAMS: Param[] = [
   { id: 'bri', label: 'Jas', min: -1 }, { id: 'con', label: 'Kontrast', min: -1 }, { id: 'lo', label: 'Stíny', min: -1 }, { id: 'hi', label: 'Světla', min: -1 },
   { id: 'sat', label: 'Sytost', min: -1 }, { id: 'tmp', label: 'Teplota', min: -1 }, { id: 'fade', label: 'Vyblednutí', min: 0 },
 ];
 const EFFECTS: Param[] = [
-  { id: 'blur', label: 'Rozmazání', min: 0 }, { id: 'gr', label: 'Zrno', min: 0 }, { id: 'scr', label: 'Škrábance', min: 0 },
+  { id: 'blur', label: 'Rozmazání', min: 0 }, { id: 'gr', label: 'Zrno', min: 0 }, { id: 'grs', label: 'Velikost zrna', min: 0.02, zero: 0.2 }, { id: 'scr', label: 'Škrábance', min: 0 },
   { id: 'dust', label: 'Prach', min: 0 }, { id: 'leak', label: 'Prosvícení', min: 0 }, { id: 'vig', label: 'Vinětace', min: 0 },
 ];
 
 type SetAdjust = (a: Adjust, live: boolean) => void;
 const sliders = (list: Param[], get: () => PhotoLayer, set: SetAdjust, commit: () => void) => list.map((p) => ({
   id: p.id, label: p.label,
-  body: () => slider({ label: p.label, min: p.min, max: 1, step: 0.01, fmt: pct, commit, get: () => get()?.adj?.[p.id] ?? 0, set: (v) => set({ ...get()?.adj, [p.id]: v }, true) }),
+  body: () => slider({ label: p.label, min: p.min, max: 1, step: 0.01, zero: p.zero, fmt: pct, commit, get: () => get()?.adj?.[p.id] ?? p.zero ?? 0, set: (v) => set({ ...get()?.adj, [p.id]: v }, true) }),
 }));
 
 export function effectsTray(get: () => PhotoLayer, set: SetAdjust, commit: () => void, memo: Memo, toAll: () => void): Tray {
@@ -118,7 +120,7 @@ export function adjustTray(get: () => PhotoLayer, set: SetAdjust, setFilter: Set
           x.save();
           x.scale(S / 420, S / 420);
           x.translate(210, 210);
-          drawEffects(x, 420, 420, fx, l.asset!, 0);
+          drawEffects(x, 420, 420, fx, l.asset!, 0, isGrey(look));
           x.restore();
         }
       }
@@ -174,8 +176,8 @@ export function videoTray(get: () => PhotoLayer, set: (v: Partial<VideoClip>) =>
 export function styleTray(get: () => PhotoLayer, set: (c: Partial<PhotoLayer>) => void, commit: () => void, memo: Memo, toAll: () => void): Tray {
   const l = get();
   return tabTray([
-    { id: 'ram', label: 'Rámeček', body: () => slider({ label: 'Tloušťka rámečku', min: 0, max: 80, commit, get: () => get()?.bw ?? 0, set: (v) => set({ bw: v || undefined }) }) },
-    { id: 'barva', label: 'Barva rámečku', body: () => colorRow(() => get()?.bc ?? '#FFFFFF', (c) => set({ bc: c, bw: get().bw ?? 14 }), commit) },
+    { id: 'ram', label: 'Okraj', body: () => slider({ label: 'Tloušťka okraje', min: 0, max: 80, commit, get: () => get()?.bw ?? 0, set: (v) => set({ bw: v || undefined }) }) },
+    { id: 'barva', label: 'Barva okraje', body: () => colorRow(() => get()?.bc ?? '#FFFFFF', (c) => set({ bc: c, bw: get().bw ?? 14 }), commit) },
     { id: 'rohy', label: 'Rohy', body: () => slider({ label: 'Rohy', min: 0, max: 300, commit, get: () => get()?.r ?? 0, set: (v) => set({ r: v || undefined }) }) },
     ...(l.grid ? [] : [
       {
@@ -188,6 +190,32 @@ export function styleTray(get: () => PhotoLayer, set: (c: Partial<PhotoLayer>) =
     ]),
     { id: 'pruhl', label: 'Krytí', body: () => slider({ label: 'Krytí', min: 0.05, max: 1, step: 0.01, zero: 1, fmt: pct, commit, get: () => get()?.op ?? 1, set: (v) => set({ op: v >= 1 ? undefined : v }) }) },
   ], memo.start, memo.onTab, [{ label: 'Použít na všechny fotky', run: toAll }]);
+}
+
+// ---------- rámečky ----------
+
+const today = (): number => { const d = new Date(); return (d.getFullYear() % 100) * 10000 + (d.getMonth() + 1) * 100 + d.getDate(); };
+
+/** Okraje filmu a papírové rámečky; na každé dlaždici je rovnou vybraná fotka. */
+export function frameTray(get: () => PhotoLayer, set: (c: Partial<PhotoLayer>) => void, commit: () => void, memo: Memo, toAll: () => void): Tray {
+  const pic = layerPic(get());
+  const chip = (id: string | null, name: string) => {
+    const c = h('canvas', { width: 150, height: 186 }), x = c.getContext('2d')!, l = get(), long = 1000, W = 800;
+    x.scale(150 / 860, 150 / 860);
+    x.translate(430, 533);
+    drawLayer(x, clampCrop({ ...l, id: 'ukazka', x: 0, y: 0, w: W, h: long, rot: 0, mask: 'rect', grid: undefined, bw: undefined, sh: undefined, r: undefined, op: undefined, cx: 0, cy: 0, cz: 1, flt: undefined, adj: undefined, frm: id ? { id, k: 1, n: id === 'datum' ? today() : 7 } : undefined }), pic);
+    const b = h('button', { type: 'button', class: 'frame-chip', onclick: () => { set({ frm: id ? { id, k: get().frm?.k ?? 1, ...(id === 'datum' ? { n: today() } : {}) } : undefined }); commit(); } }, c, h('span', null, name));
+    return { id, b };
+  };
+  return tabTray([
+    ...FRAME_GROUPS.map((g) => ({
+      id: g.id, label: g.label, body: () => {
+        const chips = [chip(null, 'Bez'), ...FRAMES.filter((f) => f.group === g.id).map((f) => chip(f.id, f.name))];
+        return { el: h('div', { class: 'panel-row' }, ...chips.map((c) => c.b)), sync: () => chips.forEach((c) => c.b.setAttribute('aria-pressed', String((get()?.frm?.id ?? null) === c.id))) };
+      },
+    })),
+    { id: 'sirka', label: 'Šířka', body: () => slider({ label: 'Šířka rámečku', min: 0.4, max: 2, step: 0.05, zero: 1, fmt: (v) => `${Math.round(v * 100)}\u00a0%`, commit, get: () => get()?.frm?.k ?? 1, set: (k) => { const f = get()?.frm; if (f) set({ frm: { ...f, k } }); } }) },
+  ], FRAMES.find((f) => f.id === get().frm?.id)?.group ?? memo.start, memo.onTab, [{ label: 'Použít na všechny fotky', run: toAll }]);
 }
 
 // ---------- výřez ----------

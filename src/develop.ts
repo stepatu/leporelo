@@ -78,26 +78,58 @@ export function develop(src: CanvasImageSource, w: number, h: number, look: Look
 // ---------- zrno ----------
 
 export const TILE = 512;
-let tile: HTMLCanvasElement | null = null;
+/** Velikostí je jen několik a každá má vlastní dlaždici; zvětšováním hotové by vznikl pravidelný vzor. */
+export const GRAIN_STEPS = 6;
+const tiles = new Map<string, HTMLCanvasElement>();
+
 /**
- * Dlaždice šumu kolem střední šedé; vždy stejná, aby export odpovídal editoru.
- * Zrna mají velikost kolem pixelu a půl už v dlaždici – zvětšováním by vznikl pravidelný vzor.
+ * Šum s danou velikostí zrna, který na okrajích navazuje; směrodatná odchylka výsledku je 1.
+ * Od jemného rozmazání se odečte širší, takže zrna mají ostrou hranu jako na skenu filmu.
  */
-export function grainTile(): HTMLCanvasElement {
-  if (tile) return tile;
-  tile = document.createElement('canvas');
-  tile.width = tile.height = TILE;
-  const x = tile.getContext('2d')!, d = x.createImageData(TILE, TILE), raw = new Float32Array(TILE * TILE);
-  let s = 20261227;
+function field(seed: number, sigma: number): Float32Array {
+  let s = seed;
   const rnd = () => { s = (s + 0x6d2b79f5) >>> 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-  for (let i = 0; i < raw.length; i++) raw[i] = rnd() + rnd() + rnd() + rnd() - 2;
-  const at = (px: number, py: number) => raw[((py + TILE) % TILE) * TILE + ((px + TILE) % TILE)];
-  for (let py = 0; py < TILE; py++) for (let px = 0; px < TILE; px++) {
-    const near = at(px - 1, py) + at(px + 1, py) + at(px, py - 1) + at(px, py + 1), far = at(px - 1, py - 1) + at(px + 1, py - 1) + at(px - 1, py + 1) + at(px + 1, py + 1);
-    const i = (py * TILE + px) * 4;
-    d.data[i] = d.data[i + 1] = d.data[i + 2] = 128 + (at(px, py) + near * 0.52 + far * 0.24) * 40;
-    d.data[i + 3] = 255;
+  const N = TILE, raw = Float32Array.from({ length: N * N }, () => rnd() + rnd() + rnd() - 1.5);
+  const soften = (src: Float32Array, sg: number): Float32Array => {
+    const r = Math.max(1, Math.ceil(sg * 2.6)), k = Array.from({ length: 2 * r + 1 }, (_, i) => Math.exp(-((i - r) ** 2) / (2 * sg * sg))), sum = k.reduce((p, q) => p + q, 0);
+    let a = src, b = new Float32Array(N * N);
+    for (const down of [false, true]) {
+      const out = down ? new Float32Array(N * N) : b;
+      for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+        let v = 0;
+        for (let i = -r; i <= r; i++) v += k[i + r] * (down ? a[((y + i + N) % N) * N + x] : a[y * N + ((x + i + N) % N)]);
+        out[y * N + x] = v / sum;
+      }
+      a = out;
+      b = out;
+    }
+    return a;
+  };
+  const sharp = soften(raw, sigma), wide = soften(raw, sigma * 2);
+  let sum = 0;
+  for (let i = 0; i < sharp.length; i++) { sharp[i] -= wide[i] * 0.75; sum += sharp[i] * sharp[i]; }
+  const inv = 1 / Math.sqrt(sum / sharp.length);
+  return sharp.map((v) => v * inv);
+}
+
+/**
+ * Dlaždice filmového zrna kolem střední šedé; vždy stejná, aby export odpovídal editoru.
+ * Velikost, síla a podíl barvy odpovídají skenům barevného negativu v rozlišení Instagramu.
+ */
+export function grainTile(kind: 'color' | 'mono', step: number): HTMLCanvasElement {
+  const key = `${kind}${step}`, ready = tiles.get(key);
+  if (ready) return ready;
+  if (tiles.size >= 4) tiles.delete(tiles.keys().next().value!);
+  const c = document.createElement('canvas'), N = TILE, k = 1 + (1.5 * step) / (GRAIN_STEPS - 1);
+  tiles.set(key, c);
+  c.width = c.height = N;
+  const x = c.getContext('2d')!, d = x.createImageData(N, N), fine = field(20261227, 0.62 * k), clump = field(771, 1.5 * k);
+  const at = (i: number, dx: number, dy: number) => fine[((((i / N) | 0) + dy) % N) * N + (((i % N) + dx) % N)];
+  for (let i = 0; i < N * N; i++) {
+    const base = fine[i] * 0.95 + clump[i] * 0.24;
+    for (let q = 0; q < 3; q++) d.data[i * 4 + q] = 128 + 43 * (kind === 'mono' ? base : base * 0.97 + at(i, 211 + 157 * q, 97 + 181 * q) * [0.24, 0.14, 0.3][q]);
+    d.data[i * 4 + 3] = 255;
   }
   x.putImageData(d, 0, 0);
-  return tile;
+  return c;
 }

@@ -3,8 +3,9 @@
  * volají tytéž funkce, takže výsledek vypadá všude stejně.
  */
 import { boundsOf, type Box } from './geometry';
-import { drawnLook } from './adjust';
-import { drawEffects } from './effects';
+import { drawnLook, isGrey } from './adjust';
+import { drawEffects, random, seedOf } from './effects';
+import { drawFrame, paneOf } from './frames';
 import { cssFont, fontDef } from './fonts';
 import { layoutText } from './text';
 import { ink, TINTS } from './theme';
@@ -35,7 +36,7 @@ const rgba = (hex: string, a: number): string => `rgba(${[1, 3, 5].map((i) => pa
 /** Viditelné ohraničení včetně stínu a tloušťky čáry. */
 export function layerBounds(l: Layer): Box {
   const { w, h } = sizeOf(l);
-  const m = l.type === 'photo' ? (l.sh ? SHADOW * 1.6 : 0) : l.type === 'shape' && l.stroke ? l.stroke : l.type === 'text' ? l.size * (glows(l) ? 0.75 : 0.3) : 0;
+  const m = l.type === 'photo' ? (l.sh ? SHADOW * 1.6 : l.frm ? 0.015 * Math.min(w, h) : 0) : l.type === 'shape' && l.stroke ? l.stroke : l.type === 'text' ? l.size * (glows(l) ? 0.75 : 0.3) : 0;
   return boundsOf(l, w + 2 * m, h + 2 * m);
 }
 
@@ -60,8 +61,9 @@ export function maskPath(ctx: Ctx, l: MaskBox, grow = 0): void {
 /** Celá fotka vůči středu rámečku: posun, otočení a zrcadlení výřezu. */
 export function drawContent(ctx: Ctx, l: PhotoLayer, pic: CanvasImageSource | Frame): void {
   const k = coverScale(l) * l.cz, w = l.iw * k, h = l.ih * k;
+  const p = paneOf(l);
   ctx.save();
-  ctx.translate(l.cx * l.w, l.cy * l.h);
+  ctx.translate(p.x + l.cx * p.w, p.y + l.cy * p.h);
   if (l.ct) ctx.rotate(l.ct);
   if (l.fx || l.fy) ctx.scale(l.fx ? -1 : 1, l.fy ? -1 : 1);
   if ('draw' in pic) pic.draw(ctx, -w / 2, -h / 2, w, h); else ctx.drawImage(pic, -w / 2, -h / 2, w, h);
@@ -76,36 +78,46 @@ export interface Flat { pic: CanvasImageSource; x: number; y: number }
 function drawPhoto(ctx: Ctx, l: PhotoLayer, pic: Pic, slots: boolean, flat?: Flat, phase = 0): void {
   const empty = l.asset === null;
   if (empty && !slots) return;
-  const { w, h } = l, k = scaleOf(ctx);
+  // v rámečku je fotka vidět jen oknem a kraj má vždy rovný tvar
+  const k = scaleOf(ctx), p = l.frm ? paneOf(l) : null, outer = p ? { ...l, mask: 'rect' as const, r: undefined } : l, box = p ? { ...outer, w: p.w, h: p.h } : l, { w, h } = box;
   if (l.op !== undefined) ctx.globalAlpha *= l.op;
   if (l.sh && !empty) {
     ctx.save();
     ctx.shadowColor = `rgba(0,0,0,${0.25 + 0.4 * l.sh})`;
     ctx.shadowBlur = SHADOW * (0.4 + 0.6 * l.sh) * k; // stín se nezvětšuje s transformací
     ctx.shadowOffsetY = SHADOW * 0.28 * l.sh * k;
-    ctx.fillStyle = l.bw ? l.bc ?? '#FFFFFF' : '#888888';
-    maskPath(ctx, l, -1);
+    ctx.fillStyle = p ? '#101010' : l.bw ? l.bc ?? '#FFFFFF' : '#888888';
+    maskPath(ctx, outer, p ? -0.02 * Math.min(l.w, l.h) : -1);
     ctx.fill();
     ctx.restore();
   }
+  const inPane = (draw: () => void) => { ctx.save(); if (p) ctx.translate(p.x, p.y); draw(); ctx.restore(); };
   // v náhledu by mezi těsnými poli mřížky prosvítalo pozadí; v exportu jsou hrany na celých pixelech
-  const bleed = l.grid && !l.r && k !== 1 ? 0.6 / k : 0;
+  const bleed = l.grid && !l.r && !p && k !== 1 ? 0.6 / k : 0;
   if (empty || (!pic && !flat)) {
-    maskPath(ctx, l, bleed);
-    ctx.fillStyle = l.tint ?? TINTS[0];
-    ctx.fill();
-    if (empty) drawSlotPicture(ctx, l);
+    inPane(() => {
+      maskPath(ctx, box, bleed);
+      ctx.fillStyle = l.tint ?? TINTS[0];
+      ctx.fill();
+      if (empty) drawSlotPicture(ctx, box);
+    });
   } else {
-    const exact = !flat && l.mask === 'rect' && !l.r && !l.ct && l.cz === 1 && !bleed
+    const exact = !flat && !p && l.mask === 'rect' && !l.r && !l.ct && l.cz === 1 && !bleed
       && Math.abs(w / h - l.iw / l.ih) * h < 0.5;
     ctx.save();
-    if (!exact) { maskPath(ctx, l, bleed); ctx.clip(); }
+    if (!exact) {
+      if (p) ctx.translate(p.x, p.y);
+      maskPath(ctx, box, bleed);
+      if (p) ctx.translate(-p.x, -p.y);
+      ctx.clip();
+    }
     if (flat) { ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(flat.pic, flat.x, flat.y); ctx.restore(); } else drawContent(ctx, l, pic!);
     const fx = drawnLook(l);
-    if (fx) drawEffects(ctx, w, h, fx, l.asset ?? l.id, phase);
+    if (fx) inPane(() => drawEffects(ctx, w, h, fx, l.asset ?? l.id, phase, isGrey(l)));
     ctx.restore();
   }
-  if (l.bw && !empty) {
+  if (p) drawFrame(ctx, l, random(seedOf(l.id)));
+  else if (l.bw && !empty) {
     maskPath(ctx, l, -l.bw / 2);
     ctx.strokeStyle = l.bc ?? '#FFFFFF';
     ctx.lineWidth = l.bw;

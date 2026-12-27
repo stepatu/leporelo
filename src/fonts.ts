@@ -41,6 +41,7 @@ export const FONTS: FontDef[] = [
   { id: 'stetec', label: 'Štětec', family: 'Svenk Stetec', group: 'psana', weight: 400, lh: 1.02 },
 
   { id: 'grotesk', label: 'Grotesk', family: 'Svenk Grotesk', group: 'klasicka', weight: 700, lh: 1.08 },
+  { id: 'cesta', label: 'Cesta', family: 'Svenk Cesta', group: 'klasicka', weight: 400, lh: 0.98 },
   { id: 'kniha', label: 'Kniha', family: 'Svenk Kniha', group: 'klasicka', weight: 400, lh: 1.12 },
 
   { id: 'elite', label: 'Typewriter', family: 'Svenk Elite', group: 'stroj', weight: 400, lh: 1.2 },

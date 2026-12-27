@@ -209,8 +209,8 @@ export async function layouts(browser, base, device, check) {
   let m = (await doc()).layers.find((l) => l.id === free.id);
   check('tah za roh zvětší, protější roh stojí', m.w > n.w * 1.1 && Math.abs(m.x - m.w / 2 - (n.x - n.w / 2)) < 0.01 && Math.abs(m.w / m.h - n.w / n.h) < 0.001);
   await tool('Styl');
-  await page.locator('.tab', { hasText: 'Rámeček' }).first().click();
-  await page.getByLabel('Tloušťka rámečku', { exact: true }).fill('16');
+  await page.locator('.tab', { hasText: 'Okraj' }).first().click();
+  await page.getByLabel('Tloušťka okraje', { exact: true }).fill('16');
   await page.locator('.tab', { hasText: 'Stín' }).click();
   await page.getByLabel('Stín', { exact: true }).fill('0.6');
   await tool('Poloha');
@@ -285,7 +285,7 @@ export async function editing(browser, base, device, check, { goOffline }) {
   check('skupiny písem', (await page.locator('.tabs .tab').allTextContents()).join() === 'Svatební,Tučná,Ručně psaná,Klasická,Typewriter');
   const names = [];
   for (const g of ['Svatební', 'Tučná', 'Ručně psaná', 'Klasická', 'Typewriter']) { await page.locator('.tab', { hasText: g }).click(); names.push(...await page.locator('.font-chip').allTextContents()); }
-  check('nová písma bez Mříže', names.length === 25 && !names.includes('Mříž') && names.includes('Typewriter'), names.join(', '));
+  check('nová písma bez Mříže', names.length === 26 && !names.includes('Mříž') && names.includes('Typewriter'), names.join(', '));
   await page.locator('.tab', { hasText: 'Svatební' }).click();
   await page.locator('.font-chip', { hasText: 'Podpis' }).click();
   await tool('Barva');
@@ -454,7 +454,7 @@ export async function editing(browser, base, device, check, { goOffline }) {
   await page.locator('.btn', { hasText: 'Přejmenovat' }).click();
   await page.getByLabel(/^Léto u řeky,/).waitFor();
   await page.getByLabel(/^Možnosti/).click();
-  await page.locator('.menu button', { hasText: 'Duplikovat' }).click();
+  await page.locator('.menu button', { hasText: 'Duplikovat s' }).click();
   await page.getByLabel(/^Léto u řeky \(kopie\),/).waitFor();
   const tiles = await page.locator('.card').evaluateAll((l) => l.map((e) => e.getBoundingClientRect()).map((r) => [Math.round(r.top), Math.round(r.width), Math.round(r.height)]));
   check('projekty jsou dlaždice vedle sebe po třech', tiles[0][0] === tiles[1][0] && tiles[0][1] === tiles[0][2] && tiles[0][1] > 120 && tiles[0][1] < 135, tiles[0].slice(1).join('×'));

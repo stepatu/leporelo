@@ -1,3 +1,5 @@
+import { edgeId, edgeOf } from '../../src/edges';
+import { FRAMES, paneOf } from '../../src/frames';
 import { describe, expect, it } from 'vitest';
 import { applyLook, cleanAdjust, curves, drawnLook, FILTERS, needsPixels, upgradeLook } from '../../src/adjust';
 import { blurPixels, workSize } from '../../src/develop';
@@ -7,7 +9,7 @@ import { FONTS } from '../../src/fonts';
 import {
   autoTree, catalog, dropLeaf, framePhotos, gridAt, layoutFrame, leaves, MAX_CELLS, measure, moveDivider, parse, release, sameLayout, setGrid, shape, swapCells,
 } from '../../src/grid';
-import { emptyDoc, newPhoto, type Doc, type PhotoLayer } from '../../src/model';
+import { clampCrop, coverScale, emptyDoc, newPhoto, type Doc, type PhotoLayer } from '../../src/model';
 import { deleteFrame, duplicateFrame, groups, insertFrame, moveFrame, removeLayer, setRatio, spread } from '../../src/ops';
 
 const L = (id: string) => newPhoto(id, 3000, 2000), P = (id: string) => newPhoto(id, 2000, 3000);
@@ -235,5 +237,29 @@ describe('Reel', () => {
 
 it('písma mají jedinečná id a každá skupina něco nabízí', () => {
   expect(new Set(FONTS.map((f) => f.id)).size).toBe(FONTS.length);
-  expect(['svatebni', 'tucna', 'psana', 'klasicka', 'stroj'].map((g) => FONTS.filter((f) => f.group === g).length)).toEqual([9, 7, 4, 2, 3]);
+  expect(['svatebni', 'tucna', 'psana', 'klasicka', 'stroj'].map((g) => FONTS.filter((f) => f.group === g).length)).toEqual([9, 7, 4, 3, 3]);
+});
+
+describe('rámečky k fotkám', () => {
+  it('fotka vždy vyplní celé okno rámečku, i otočená a posunutá na doraz', () => {
+    for (const f of FRAMES) for (const [w, h] of [[900, 600], [500, 900]]) for (const ct of [0, 0.2, Math.PI / 2]) for (const [cx, cy] of [[3, 3], [-3, 2]]) {
+      const l = clampCrop({ ...newPhoto('a', 1600, 1200), w, h, ct, cx, cy, cz: 1.15, frm: { id: f.id, k: 1 } }), p = paneOf(l), k = coverScale(l) * l.cz;
+      expect(p.w).toBeGreaterThan(w * 0.3);
+      for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+        // roh okna v osách fotky musí ležet uvnitř fotky
+        const x = (sx * p.w) / 2 - l.cx * p.w, y = (sy * p.h) / 2 - l.cy * p.h, u = x * Math.cos(ct) + y * Math.sin(ct), v = -x * Math.sin(ct) + y * Math.cos(ct);
+        expect(Math.abs(u)).toBeLessThanOrEqual((1600 * k) / 2 + 0.01);
+        expect(Math.abs(v)).toBeLessThanOrEqual((1200 * k) / 2 + 0.01);
+      }
+    }
+  });
+  it('bez rámečku se nic nemění', () => expect(paneOf({ w: 300, h: 200 })).toEqual({ x: 0, y: 0, w: 300, h: 200 }));
+});
+
+it('rozvržení s okrajem nechá kolem fotek místo', () => {
+  for (const id of ['okraj', 'vzduch', 'popisek'] as const) {
+    const d = layoutFrame(emptyDoc('4:5', 1), 0, [], 'r(1,c(1,1))', { edge: edgeOf(id, '4:5') });
+    for (const l of d.layers as PhotoLayer[]) { expect(l.x - l.w / 2).toBeGreaterThanOrEqual(60); expect(l.x + l.w / 2).toBeLessThanOrEqual(1020); expect(l.y + l.h / 2).toBeLessThanOrEqual(1290); }
+    expect(edgeId(d.grids[0])).toBe(id);
+  }
 });

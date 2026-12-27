@@ -23,6 +23,8 @@ export interface AssetRec {
 export interface ProjectRec extends Project {
   /** první snímek jako čtvercový JPEG pro úvodní obrazovku */
   cover?: ArrayBuffer;
+  /** vlastní šablona; mezi projekty se neukazuje */
+  tpl?: boolean;
   /** `updated` v okamžiku, kdy náhled vznikl; jinak je zastaralý */
   coverAt?: number;
 }

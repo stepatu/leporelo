@@ -3,12 +3,13 @@ import { drawChrome, type Chrome } from './chrome';
 import type { EditorState } from './editor-state';
 import { dist, hits, mid, normAngle, pinch, rotate, snapAngle, snapAxis, snapMove, type Pt } from './geometry';
 import { measure, moveDivider, setGrid, swapCells, type Divider } from './grid';
+import { paneOf } from './frames';
 import { lightProgress } from './light';
 import { clamp, clampCrop, frameH, FRAME_W, isDark, MAX_FRAMES, resizeBox, scaleLayer, stripW, type Doc, type Grid, type Layer, type PhotoLayer } from './model';
 import { moveFrame } from './ops';
 import { livePic, phaseOf, sync } from './players';
 import { drawContent, drawLayer, layerBounds, maskPath, sizeOf } from './render';
-import { ACCENT, INK, ink, PAPER, veil } from './theme';
+import { ACCENT, INK, ink, PAPER, SOFT, veil } from './theme';
 
 const TAP_SLOP = 7;
 const MIN_HIT = 44;
@@ -509,8 +510,9 @@ export class Stage {
 
   private applyCrop(g: Extract<Gesture, { kind: 'crop' }>, a: Pt, b: Pt | undefined): void {
     const l = g.layer;
-    const inBox = (p: Pt): Pt => rotate({ x: p.x - l.x, y: p.y - l.y }, -l.rot);
-    const c0 = { x: l.cx * l.w, y: l.cy * l.h, rot: 0 };
+    const pane = paneOf(l);
+    const inBox = (p: Pt): Pt => { const q = rotate({ x: p.x - l.x, y: p.y - l.y }, -l.rot); return { x: q.x - pane.x, y: q.y - pane.y }; };
+    const c0 = { x: l.cx * pane.w, y: l.cy * pane.h, rot: 0 };
     let x: number, y: number, k = 1;
     if (g.b && b) {
       const r = pinch(c0, inBox(g.a), inBox(g.b), inBox(this.toWorld(a)), inBox(this.toWorld(b)), {
@@ -522,7 +524,7 @@ export class Stage {
       x = c0.x + p1.x - p0.x;
       y = c0.y + p1.y - p0.y;
     }
-    this.ed.patch(l.id, () => clampCrop({ ...l, cx: x / l.w, cy: y / l.h, cz: l.cz * k }));
+    this.ed.patch(l.id, () => clampCrop({ ...l, cx: x / pane.w, cy: y / pane.h, cz: l.cz * k }));
   }
 
   private onUp = (e: PointerEvent): void => {
@@ -725,9 +727,9 @@ export class Stage {
     if (Math.min(l.w, l.h) < r * 2.4) return;
     ctx.save();
     ctx.translate(l.x, l.y);
-    ctx.fillStyle = l.id ? '#FFFFFF' : ACCENT;
+    ctx.fillStyle = l.id ? '#FFFFFF' : SOFT;
     ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = l.id ? INK : '#FFFFFF';
+    ctx.strokeStyle = INK;
     ctx.lineWidth = r * 0.13;
     ctx.lineCap = 'round';
     ctx.beginPath();

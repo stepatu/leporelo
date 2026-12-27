@@ -1,4 +1,5 @@
 /** Operace nad celým dokumentem: vrstvy, formát, snímky. */
+import { TINTS } from './theme';
 import { upgradeLook } from './adjust';
 import type { FontId } from './model';
 import { boundsOf } from './geometry';
@@ -130,3 +131,10 @@ export function panorama(doc: Doc, p: PhotoLayer, frame: number): Doc {
 }
 
 export const fontsOf = (doc: Doc): FontId[] => [...new Set(doc.layers.flatMap((l) => (l.type === 'text' ? [l.font] : [])))];
+
+/** Všechno zůstane, jen místo fotek a videí jsou prázdná místa se stejným vzhledem. */
+export const withoutPhotos = (doc: Doc): Doc => ({
+  ...doc, layers: doc.layers.map((l, i): Layer => (l.type === 'photo' && l.asset
+    ? { ...l, asset: null, iw: 0, ih: 0, cx: 0, cy: 0, cz: 1, ct: undefined, fx: undefined, fy: undefined, video: undefined, tint: l.tint ?? TINTS[i % TINTS.length] }
+    : l)),
+});

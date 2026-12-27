@@ -77,7 +77,7 @@ export function dropLeaf(t: Tree, id: string): Tree | null {
 export interface Divider { path: number[]; i: number; d: 'r' | 'c'; x: number; y: number; len: number }
 
 /** Obdélníky jednotlivých fotek a dělicí čáry mezi nimi, v celých jednotkách plátna. */
-export function measure(g: Pick<Grid, 'tree' | 'gap' | 'margin'>, W: number, H: number, x0 = 0): { rects: Map<string, Box>; dividers: Divider[] } {
+export function measure(g: Pick<Grid, 'tree' | 'gap' | 'margin' | 'pad'>, W: number, H: number, x0 = 0): { rects: Map<string, Box>; dividers: Divider[] } {
   const rects = new Map<string, Box>(), dividers: Divider[] = [], R = Math.round;
   const walk = (t: Tree, b: Box, path: number[]) => {
     if ('l' in t) { rects.set(t.l, b); return; }
@@ -97,7 +97,8 @@ export function measure(g: Pick<Grid, 'tree' | 'gap' | 'margin'>, W: number, H: 
       }
     });
   };
-  walk(g.tree, { l: x0 + g.margin, r: x0 + W - g.margin, t: g.margin, b: H - g.margin }, []);
+  const p = g.pad ?? { x: 0, t: 0, b: 0 };
+  walk(g.tree, { l: x0 + g.margin + p.x, r: x0 + W - g.margin - p.x, t: g.margin + p.t, b: H - g.margin - p.b }, []);
   return { rects, dividers };
 }
 
@@ -252,26 +253,27 @@ export function framePhotos(doc: Doc, frame: number): PhotoLayer[] {
  * Rozloží fotky na snímku. `src` je zápis z katalogu, bez něj se vybere automaticky.
  * Přebytečná pole zůstanou prázdná, přebytečné fotky z dokumentu zmizí.
  */
-export function layoutFrame(doc: Doc, frame: number, photos: PhotoLayer[], src?: string, auto: { avoid?: string; pick?: number } = {}): Doc {
-  const H = frameH(doc.ratio), old = gridAt(doc, frame), like = old ?? doc.grids[doc.grids.length - 1];
-  const gap = like?.gap ?? 0, margin = like?.margin ?? 0;
+export function layoutFrame(doc: Doc, frame: number, photos: PhotoLayer[], src?: string, auto: { avoid?: string; pick?: number; edge?: Pick<Grid, 'gap' | 'margin' | 'pad'> } = {}): Doc {
+  const old = gridAt(doc, frame), like = old ?? doc.grids[doc.grids.length - 1];
+  const { edge, ...how } = auto, { gap = 0, margin = 0, pad } = edge ?? like ?? {};
+  const W = FRAME_W - 2 * (pad?.x ?? 0), H = frameH(doc.ratio) - (pad?.t ?? 0) - (pad?.b ?? 0);
   const used = photos.slice(0, MAX_CELLS), ratios = used.map((p) => p.iw / p.ih);
   const cells: PhotoLayer[] = [];
   let tree: Tree;
   if (!src) {
     if (!used.length) return doc;
-    tree = mapLeaves(autoTree(ratios, { W: FRAME_W, H, gap, margin, ...auto }).tree, (i) => used[Number(i)].id);
+    tree = mapLeaves(autoTree(ratios, { W, H, gap, margin, ...how }).tree, (i) => used[Number(i)].id);
     cells.push(...used);
   } else {
     const base = parse(src), n = leaves(base).length, fit = used.slice(0, n);
-    const who = assign(aspects(base, FRAME_W, H, gap, margin), fit.map((p) => p.iw / p.ih));
+    const who = assign(aspects(base, W, H, gap, margin), fit.map((p) => p.iw / p.ih));
     // při nedostatku fotek obsaď pole v pořadí čtení
     const order = fit.length === n ? who : Array.from({ length: n }, (_, i) => (i < fit.length ? i : -1));
     const byLeaf = order.map((p, i) => (p >= 0 ? fit[p] : emptySlot(i)));
     tree = mapLeaves(base, (i) => byLeaf[Number(i)].id);
     cells.push(...byLeaf);
   }
-  const g: Grid = { id: old?.id ?? uid(), frame, tree, gap, margin };
+  const g: Grid = { id: old?.id ?? uid(), frame, tree, gap, margin, ...(pad ? { pad } : {}) };
   const gone = new Set([...(old ? leaves(old.tree) : []), ...photos.map((p) => p.id)]);
   const rest = doc.layers.filter((l) => !gone.has(l.id));
   // mřížky leží pod texty a volnými fotkami

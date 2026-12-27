@@ -3,7 +3,7 @@
  * Rozměry jsou v jednotkách plátna a náhoda vychází z id fotky, takže editor
  * i export kreslí totéž. U videa `phase` (24× za sekundu) mění rozmístění.
  */
-import { grainTile, TILE } from './develop';
+import { GRAIN_STEPS, grainTile, TILE } from './develop';
 import type { Adjust } from './model';
 
 type Ctx = CanvasRenderingContext2D;
@@ -13,7 +13,7 @@ export function seedOf(id: string): number {
   for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619);
   return h >>> 0;
 }
-function random(seed: number): () => number {
+export function random(seed: number): () => number {
   let a = seed >>> 0;
   return () => {
     a = (a + 0x6d2b79f5) >>> 0;
@@ -24,11 +24,11 @@ function random(seed: number): () => number {
 }
 
 /** Počítá se s tím, že plocha už je oříznutá na tvar fotky a počátek je v jejím středu. */
-export function drawEffects(ctx: Ctx, w: number, h: number, a: Adjust, id: string, phase: number): void {
+export function drawEffects(ctx: Ctx, w: number, h: number, a: Adjust, id: string, phase: number, mono = false): void {
   const seed = seedOf(id);
   if (a.leak) leak(ctx, w, h, a.leak, seed, phase);
   if (a.vig) vignette(ctx, w, h, a.vig);
-  if (a.gr) grain(ctx, w, h, a.gr, phase);
+  if (a.gr) grain(ctx, w, h, a.gr, a.grs ?? 0.2, mono, phase);
   if (a.dust) dust(ctx, w, h, a.dust, seed + Math.floor(phase / 3) * 7919);
   if (a.scr) scratches(ctx, w, h, a.scr, seed + Math.floor(phase / 4) * 104729);
 }
@@ -41,13 +41,14 @@ function vignette(ctx: Ctx, w: number, h: number, v: number): void {
   ctx.fillRect(-w / 2 - 1, -h / 2 - 1, w + 2, h + 2);
 }
 
-function grain(ctx: Ctx, w: number, h: number, v: number, phase: number): void {
-  const sx = (phase * 197) % TILE, sy = (phase * 311) % TILE;
+/** `soft-light` nechává bílou a černou čisté a nejvíc zrna dá do středních tónů, stejně jako film. */
+function grain(ctx: Ctx, w: number, h: number, v: number, size: number, mono: boolean, phase: number): void {
+  const sx = (phase * 197) % TILE, sy = (phase * 311) % TILE, step = Math.round(Math.min(1, size) * (GRAIN_STEPS - 1));
   ctx.save();
-  ctx.globalCompositeOperation = 'overlay';
-  ctx.globalAlpha *= 0.12 + 0.78 * v;
+  ctx.globalCompositeOperation = 'soft-light';
+  ctx.globalAlpha *= 0.1 + 0.9 * v;
   ctx.translate(Math.round(-w / 2) - sx, Math.round(-h / 2) - sy);
-  ctx.fillStyle = ctx.createPattern(grainTile(), 'repeat')!;
+  ctx.fillStyle = ctx.createPattern(grainTile(mono ? 'mono' : 'color', step), 'repeat')!;
   ctx.fillRect(sx - 1, sy - 1, w + 2, h + 2);
   ctx.restore();
 }

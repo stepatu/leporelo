@@ -39,10 +39,11 @@ function toastHost(): HTMLElement {
 }
 
 /** Krátká zpráva dole; vrací funkci, která ji změní nebo zavře. */
-export function toast(msg: string, opts: { action?: string; onAction?: () => void; ms?: number; busy?: boolean } = {}) {
+export function toast(msg: string, opts: { action?: string; onAction?: () => void; ms?: number; busy?: boolean; /** zmizí i s dalším dotykem */ brief?: boolean } = {}) {
   const text = h('span', null, msg);
   const el = h('div', { class: 'toast' }, opts.busy && h('i', { class: 'spin', aria: { hidden: 'true' } }), text);
-  const close = () => { clearTimeout(t); el.remove(); };
+  const close = () => { clearTimeout(t); document.removeEventListener('pointerdown', close, true); el.remove(); };
+  if (opts.brief) setTimeout(() => { if (el.isConnected) document.addEventListener('pointerdown', close, true); }, 800);
   if (opts.action) {
     el.append(h('button', { type: 'button', onclick: () => { close(); opts.onAction?.(); } }, opts.action));
   }

@@ -1,3 +1,4 @@
+import { saveTemplate } from '../templates';
 import { drawRow, fitRow, strip } from '../strip';
 import { ACCENT, INK, veil } from '../theme';
 import { cleanAdjust } from '../adjust';
@@ -23,14 +24,14 @@ import { formatPicker } from './format-picker';
 import type { IconName } from './icons';
 import { addPage, pickLayout } from './layout-sheet';
 import { pageMenu } from './page-menu';
-import { adjustTray, cropTray, effectsTray, layoutTray, positionTray, styleTray, videoTray } from './photo-trays';
+import { adjustTray, cropTray, effectsTray, layoutTray, positionTray, frameTray, styleTray, videoTray } from './photo-trays';
 import { pickPhotos } from './platform';
 import { openPreview } from './preview';
 import { fontTray, textStyleTray } from './text-trays';
 import { colorRow, slider, tabTray, type Tray } from './tray';
 import { writeOnCanvas, type Writing } from './write';
 
-type PanelId = 'bg' | 'color' | 'font' | 'size' | 'textstyle' | 'layout' | 'shapes' | 'line' | 'adjust' | 'effects' | 'video' | 'style' | 'position' | 'crop';
+type PanelId = 'bg' | 'color' | 'font' | 'size' | 'textstyle' | 'layout' | 'shapes' | 'line' | 'adjust' | 'effects' | 'video' | 'style' | 'frame' | 'position' | 'crop';
 
 export async function renderEditor(root: HTMLElement, id: string, goHome: () => void): Promise<void> {
   const found = await getProject(id);
@@ -163,8 +164,11 @@ export async function renderEditor(root: HTMLElement, id: string, goHome: () => 
     let loud = false;
     for (const p of photos) if (p.video?.audio) { if (loud) p.video = { ...p.video, mute: true }; loud = true; }
     const free = ed.doc.layers
-      .filter((l): l is PhotoLayer => l.type === 'photo' && !l.asset && (l.id === slot || Math.floor(l.x / FRAME_W) === frame))
-      .sort((p, q) => Number(q.id === slot) - Number(p.id === slot) || p.y - q.y || p.x - q.x);
+      .filter((l): l is PhotoLayer => l.type === 'photo' && !l.asset)
+      // nejdřív ťuknuté místo a tenhle snímek, pak prázdná místa na dalších a nakonec na předchozích
+      .map((l) => ({ l, f: frameOf(ed.doc, l) - frame }))
+      .sort((p, q) => Number(q.l.id === slot) - Number(p.l.id === slot) || Number(p.f < 0) - Number(q.f < 0) || p.f - q.f || p.l.y - q.l.y || p.l.x - q.l.x)
+      .map((p) => p.l);
     for (const l of free) {
       const p = photos.shift();
       if (!p) break;
@@ -254,6 +258,7 @@ export async function renderEditor(root: HTMLElement, id: string, goHome: () => 
         tab('fill', 'Pozadí', 'bg'),
         { icon: 'layers', label: 'Vrstvy', run: layersSheet, off: !ed.doc.layers.length },
         { icon: 'format', label: 'Formát', run: formatSheet },
+        { icon: 'save', label: 'Do šablon', off: !ed.doc.layers.length, run: () => void saveTemplate(rec.name, ed.doc).then(() => toast('Uloženo do šablon bez fotek, najdeš ji v\u00a0Novém projektu', { ms: 5000 }), () => toast('Šablonu se nepodařilo uložit. Zkontroluj volné místo v\u00a0telefonu.')) },
         ...(ed.doc.ratio === '9:16' ? [{ icon: 'zones' as const, label: 'Ovládání', on: !!stage.chrome, run: () => { stage.chrome = stage.chrome ? null : ed.doc.kind === 'reel' ? 'reel' : 'story'; update(); } }] : []),
       ];
     }
@@ -273,6 +278,7 @@ export async function renderEditor(root: HTMLElement, id: string, goHome: () => 
         ...(l.video ? [tab('video', 'Střih', 'video')] : []),
         tab('adjust', 'Úpravy', 'adjust'),
         tab('effects', 'Efekty', 'effects'),
+        tab('frame', 'Rámečky', 'frame'),
         tab('style', 'Styl', 'style'),
         ...(l.grid
           ? [{ icon: 'release' as const, label: 'Uvolnit', run: () => { ed.apply(release(ed.doc, l.id)); toast('Fotka je teď volná, můžeš ji posouvat kamkoli.'); } }]
@@ -292,7 +298,7 @@ export async function renderEditor(root: HTMLElement, id: string, goHome: () => 
   /** Které panely patří k čemu; při změně výběru se nevhodný zavře. */
   const fits = (p: PanelId, l: Layer | null): boolean => {
     if (!l) return ['bg', 'layout', 'shapes'].includes(p);
-    if (l.type === 'photo') return !!l.asset && (['adjust', 'effects', 'style'].includes(p) || (p === 'video' && !!l.video) || (p === 'position' && !l.grid) || (p === 'crop' && ed.crop));
+    if (l.type === 'photo') return !!l.asset && (['adjust', 'effects', 'style', 'frame'].includes(p) || (p === 'video' && !!l.video) || (p === 'position' && !l.grid) || (p === 'crop' && ed.crop));
     return p === 'color' || (p === 'line' && l.type === 'shape' && !!l.stroke) || (l.type === 'text' && ['font', 'size', 'textstyle'].includes(p));
   };
 
@@ -409,6 +415,12 @@ export async function renderEditor(root: HTMLElement, id: string, goHome: () => 
           const { r, bw, bc, sh, op } = photoNow();
           ed.apply({ ...ed.doc, layers: ed.doc.layers.map((x) => (x.type === 'photo' && x.asset ? { ...x, r, bw, bc, sh, op } : x)) });
           toast('Styl mají teď všechny fotky', { action: 'Vrátit', onAction: () => ed.undo() });
+        });
+      case 'frame':
+        return frameTray(photoNow, (ch) => ed.patch(l!.id, (x) => clampCrop({ ...(x as PhotoLayer), ...ch })), commit, memo('frame'), () => {
+          const { frm } = photoNow();
+          ed.apply({ ...ed.doc, layers: ed.doc.layers.map((x) => (x.type === 'photo' && x.asset ? clampCrop({ ...x, frm }) : x)) });
+          toast(frm ? 'Rámeček mají teď všechny fotky' : 'Rámečky jsou pryč ze všech fotek', { action: 'Vrátit', onAction: () => ed.undo() });
         });
       case 'position': return positionTray(ed, stage);
       case 'crop': return cropTray(photoNow, (fn) => ed.patch(l!.id, (x) => clampCrop(fn(x as PhotoLayer))), commit);

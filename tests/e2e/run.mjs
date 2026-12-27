@@ -1,8 +1,9 @@
-/** npm run build && npm run e2e; jen některé části: npm run e2e -- core editing layouts vp9 h264 reel */
+/** npm run build && npm run e2e; jen některé části: npm run e2e -- core editing layouts analog vp9 h264 reel */
 import { chromium, devices } from 'playwright';
 import { createServer as vite } from 'vite';
 import { pages } from './pages.mjs';
 import { core } from './core.mjs';
+import { analog } from './analog.mjs';
 import { reel } from './reel.mjs';
 import { editing, layouts } from './ui.mjs';
 import { video } from './video.mjs';
@@ -25,6 +26,7 @@ const jobs = [
   want('core') && (async () => { const p = await browser.newPage(); await core(p, dev.resolvedUrls.local[0].replace(/\/$/, ''), check); await p.close(); })(),
   want('editing') && editing(browser, site.url, devices['iPhone 15'], check, { goOffline: site.stop }),
   want('layouts') && layouts(browser, site2.url, devices['iPhone 15'], check),
+  want('analog') && analog(browser, site2.url, devices['iPhone 15'], check),
   want('vp9') && video(browser, site2.url, devices['iPhone 15'], 'clip-vp9.mp4', check),
   want('reel') && (async () => { const p = await (chrome ?? browser).newPage(); await reel(p, dev.resolvedUrls.local[0].replace(/\/$/, ''), chrome ? 'clip-h264-otocene.mov' : 'clip-vp9.mp4', check); await p.close(); })(),
   chrome && want('h264') && video(chrome, site2.url, devices['iPhone 15'], 'clip-h264-otocene.mov', check, { keep: process.env.KEEP }),

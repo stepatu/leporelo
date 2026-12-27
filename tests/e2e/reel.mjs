@@ -36,6 +36,8 @@ export async function reel(page, base, fixture, check) {
       for (const t of times) {
         v.currentTime = t;
         await new Promise((f) => { v.onseeked = f; });
+        // `seeked` přijde dřív, než je nový obrázek opravdu k mání; pod zátěží by se vyfotil ten předchozí
+        await new Promise((f) => { v.requestVideoFrameCallback(f); setTimeout(f, 400); });
         px.drawImage(v, 0, 0, p.width, p.height);
         const d = px.getImageData(0, 0, p.width, p.height).data, m = (X, Y) => [...d.subarray((Math.floor(Y * p.height) * p.width + Math.floor(X * p.width)) * 4).subarray(0, 3)];
         shots.push({ l: m(0.03, 0.5), c: m(0.5, 0.5), r: m(0.97, 0.5), all: d });

@@ -1,6 +1,10 @@
+import { paneOf, type PhotoFrame } from './frames';
+
 /**
  * Datový model. Všechny souřadnice jsou v „jednotkách plátna“:
- * jeden snímek je vždy 1080 jednotek široký, takže export je 1:1 s pixely.
+ * jeden snímek je vždy 1080 jednotek široký, takže import { paneOf, type PhotoFrame } from './frames';
+
+export je 1:1 s pixely.
  * Dokument se nikdy nemění na místě – každá úprava vrací nový objekt,
  * díky tomu je historie (zpět/znovu) jen seznam referencí.
  */
@@ -24,7 +28,7 @@ export const FORMATS: { up: Ratio; wide: Ratio; use: string }[] = [
 export type Mask = 'rect' | 'circle' | 'arch';
 export type Align = 'left' | 'center' | 'right';
 export type FontId =
-  | 'podpis' | 'neha' | 'pero' | 'zavoj' | 'magazin' | 'moda' | 'salon' | 'vanek' | 'cista'
+  | 'cesta' | 'podpis' | 'neha' | 'pero' | 'zavoj' | 'magazin' | 'moda' | 'salon' | 'vanek' | 'cista'
   | 'plakat' | 'uder' | 'titul' | 'siroka' | 'oblouk' | 'blok' | 'zlom'
   | 'rukopis' | 'vzkaz' | 'skica' | 'stetec' | 'grotesk' | 'kniha' | 'elite' | 'stroj' | 'redakce';
 
@@ -64,6 +68,8 @@ export interface PhotoLayer extends Base {
   bc?: string;
   sh?: number;
   op?: number;
+  /** okraj filmu, instantní rámeček apod.; fotka je pak vidět jen v jeho okně */
+  frm?: PhotoFrame;
   /** video místo fotky; `asset` pak nese i jeho náhled */
   video?: VideoClip;
   /** mřížka, do které fotka patří; pozici a velikost pak určuje ona */
@@ -81,7 +87,7 @@ export interface VideoClip { dur: number; in: number; out: number; audio: boolea
 /** Všechny hodnoty −1 až 1, 0 = beze změny (efekty od `vig` dál 0 až 1). */
 export interface Adjust {
   bri?: number; con?: number; sat?: number; tmp?: number; hi?: number; lo?: number; fade?: number;
-  vig?: number; blur?: number; gr?: number; scr?: number; dust?: number; leak?: number;
+  vig?: number; blur?: number; gr?: number; /** velikost zrna 0–1 */ grs?: number; scr?: number; dust?: number; leak?: number;
 }
 
 /** Strom rozvržení: `r` = řádky pod sebou, `c` = sloupce vedle sebe, `l` = vrstva s fotkou. */
@@ -93,6 +99,8 @@ export interface Grid {
   tree: Tree;
   gap: number;
   margin: number;
+  /** místo navíc po stranách, nahoře a dole */
+  pad?: { x: number; t: number; b: number };
 }
 
 export interface TextLayer extends Base {
@@ -203,20 +211,21 @@ export function scaleLayer<T extends Layer>(l: T, k: number): T {
 /** Měřítko, při kterém (i natočený) obsah přesně pokryje rámeček. */
 export function coverScale(l: PhotoLayer): number {
   const c = Math.abs(Math.cos(l.ct ?? 0)), s = Math.abs(Math.sin(l.ct ?? 0));
-  return Math.max((l.w * c + l.h * s) / l.iw, (l.w * s + l.h * c) / l.ih);
+  const p = paneOf(l);
+  return Math.max((p.w * c + p.h * s) / l.iw, (p.w * s + p.h * c) / l.ih);
 }
 
 /** Výřez nikdy neodkryje prázdné místo uvnitř rámečku, ani když je fotka natočená. */
 export function clampCrop(l: PhotoLayer): PhotoLayer {
   const cz = clamp(l.cz, 1, 8);
   if (!l.iw || !l.ih) return { ...l, cx: 0, cy: 0, cz };
-  const k = coverScale(l) * cz, a = l.ct ?? 0, c = Math.cos(a), s = Math.sin(a);
-  const bx = (l.w * Math.abs(c) + l.h * Math.abs(s)) / 2, by = (l.w * Math.abs(s) + l.h * Math.abs(c)) / 2;
+  const k = coverScale(l) * cz, a = l.ct ?? 0, c = Math.cos(a), s = Math.sin(a), p = paneOf(l);
+  const bx = (p.w * Math.abs(c) + p.h * Math.abs(s)) / 2, by = (p.w * Math.abs(s) + p.h * Math.abs(c)) / 2;
   const mx = Math.max(0, (l.iw * k) / 2 - bx), my = Math.max(0, (l.ih * k) / 2 - by);
   // posun se omezuje v osách fotky, ne rámečku
-  const x = l.cx * l.w, y = l.cy * l.h;
+  const x = l.cx * p.w, y = l.cy * p.h;
   const u = clamp(x * c + y * s, -mx, mx), v = clamp(-x * s + y * c, -my, my);
-  return { ...l, cz, cx: (u * c - v * s) / l.w, cy: (u * s + v * c) / l.h };
+  return { ...l, cz, cx: (u * c - v * s) / p.w, cy: (u * s + v * c) / p.h };
 }
 
 /** Změní rozměr rámečku a nechá obsah, pokud to jde, stát na místě. */
@@ -224,10 +233,10 @@ export function resizeBox(l: PhotoLayer, x: number, y: number, w: number, h: num
   const next = { ...l, x, y, w, h };
   if (!l.iw) return next;
   const k = coverScale(l) * l.cz, a = -l.rot, c = Math.cos(a), s = Math.sin(a);
-  const dx = x - l.x, dy = y - l.y;
+  const dx = x - l.x, dy = y - l.y, p = paneOf(l), q = paneOf(next);
   return clampCrop({
     ...next, cz: k / coverScale(next),
-    cx: (l.cx * l.w - (dx * c - dy * s)) / w, cy: (l.cy * l.h - (dx * s + dy * c)) / h,
+    cx: (p.x + l.cx * p.w - (dx * c - dy * s) - q.x) / q.w, cy: (p.y + l.cy * p.h - (dx * s + dy * c) - q.y) / q.h,
   });
 }
 

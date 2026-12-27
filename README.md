@@ -9,7 +9,11 @@ Běží celá v telefonu: žádný server, žádné přihlášení, funguje i of
 - **fotky i videa v jednom rozvržení:** 1–16 záběrů v 87 rozvrženích, nebo automaticky podle poměru stran; mezery, okraj, rohy
 - **video:** střih, zvuk, stejné úpravy a efekty jako u fotky; snímek s videem se uloží jako MP4, ostatní jako JPG
 - **Reel:** všechny snímky za sebou v jednom videu 9:16, přechod švenkem, prolnutím nebo střihem
-- **text:** píše se přímo na snímku, 25 písem v pěti skupinách, podklad a stín
+- **šablony:** osm hotových carouselů a stories, vlastní projekt jde uložit jako šablonu bez fotek
+- **rámečky k fotkám:** okraje filmu, krémové a bílé okraje, instantní fotky, diapozitiv
+- **okraj kolem fotek:** každé rozvržení jde do kraje, s okrajem, vzdušně, nebo s řádkem na popisek
+- **text:** píše se přímo na snímku, 26 písem v pěti skupinách, podklad a barevný stín
+- **tvary:** srdce, hvězdičky, kresby od ruky a moderní tvary
 - **náhled Story a Reelu** ukazuje, kde obraz zakryje ovládání Instagramu
 - **stránky:** 1–20 snímků, přidat vlevo i vpravo, duplikovat, přesunout, smazat
 - **formáty:** 3:4, 9:16, 4:5 a 1:1, na výšku i na šířku
@@ -38,7 +42,7 @@ npm run dev          # místní server
 npm test             # jednotkové testy
 npm run build        # kontrola typů a sestavení do dist/
 npm run e2e          # průchod sestavenou appkou v Chromiu (nejdřív build); s CHROME=cesta i video v H.264
-                     # jen část: npm run e2e -- core editing layouts vp9 h264 reel
+                     # jen část: npm run e2e -- core editing layouts analog vp9 h264 reel
 npm run e2e:webkit   # volitelně totéž jádro ve WebKitu, viz hlavička souboru
 npm run icons        # znovu vyrobí ikony
 ```
@@ -70,6 +74,7 @@ takže na názvu repozitáře nezáleží. S účtem zdarma musí být repozitá
 | `src/ops.ts` | snímky, vkládání fotek, změna formátu |
 | `src/adjust.ts` | filtry a barevné úpravy po pixelech (Safari neumí `ctx.filter`) |
 | `src/develop.ts`, `src/effects.ts` | rozmazání, zrno, škrábance, prach, prosvícení |
+| `src/frames.ts`, `src/templates.ts`, `src/edges.ts` | rámečky k fotkám, šablony a okraj kolem rozvržení |
 | `src/video.ts` | čtení videa a výroba MP4 přes WebCodecs (knihovna Mediabunny), načítá se až s prvním videem |
 | `src/players.ts` | živé přehrávání videí v editoru a náhledu |
 | `src/sw.js`, `vite.config.ts` | offline režim a seznam souborů k uložení |
