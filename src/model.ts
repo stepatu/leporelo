@@ -68,7 +68,7 @@ export interface PhotoLayer extends Base {
   op?: number;
   /** okraj filmu, instantní rámeček apod.; fotka je pak vidět jen v jeho okně */
   frm?: PhotoFrame;
-  /** datum svítící v rohu fotky, RRRR-MM-DD nebo i s THH:MM; `clock` = ukázat i čas, za datem nebo před ním */
+  /** datum svítící v rohu fotky, RRRR-MM-DD nebo i s THH:MM; `clock` = ukázat i čas (za datem, před ním), nebo jen čas */
   date?: string;
   dateAs?: DateStyle;
   clock?: Clock;

@@ -373,13 +373,13 @@ export function drawFrame(ctx: Ctx, l: Framed, rnd: () => number): void {
 /** Podoba data: den, měsíc a krátký nebo celý rok. */
 export type DateStyle = 'dmr' | 'dmrrrr';
 export const DATE_STYLES: DateStyle[] = ['dmr', 'dmrrrr'];
-/** Čas za datem, nebo před ním s větší mezerou. */
-export type Clock = 'after' | 'before';
+/** Čas za datem, před ním s větší mezerou, nebo úplně sám. */
+export type Clock = 'after' | 'before' | 'only';
 /** `date` je RRRR-MM-DD, případně i s THH:MM; `clock` přidá čas. */
 export function dateText(date: string, style: DateStyle = 'dmr', clock?: Clock): string {
   const [day, time] = date.split('T'), [y, m, d] = day.split('-');
   const text = `${d} ${m} ${style === 'dmrrrr' ? y : `'${y.slice(2)}`}`;
-  return !clock || !time ? text : clock === 'before' ? `${time}   ${text}` : `${text} ${time}`;
+  return !clock || !time ? text : clock === 'only' ? time : clock === 'before' ? `${time}   ${text}` : `${text} ${time}`;
 }
 
 /** Oranžové datum v rohu fotky jako z kompaktu. */

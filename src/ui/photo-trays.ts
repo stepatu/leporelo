@@ -226,7 +226,7 @@ export function frameTray(get: () => PhotoLayer, set: (c: Partial<PhotoLayer>) =
         return !date || (clock && !date.includes('T')) ? own ?? `${date ?? now().slice(0, 10)}T${now().slice(11)}` : date;
       };
       const off = h('button', { type: 'button', class: 'date-chip', onclick: () => put({ date: undefined, clock: undefined }) }, 'Bez');
-      const looks: { clock?: Clock; as?: DateStyle }[] = [...DATE_STYLES.map((as) => ({ as })), { clock: 'after' }, { clock: 'before' }];
+      const looks: { clock?: Clock; as?: DateStyle }[] = [...DATE_STYLES.map((as) => ({ as })), { clock: 'only' }, { clock: 'after' }, { clock: 'before' }];
       const chips = looks.map(({ clock, as }) => h('button', { type: 'button', class: 'date-chip date-lit', onclick: () => {
         if (!get().date && known && !own) toast('Tahle fotka v\u00a0sobě čas vyfocení nemá, nastav ho v\u00a0kalendáři.', { ms: 6000, brief: true });
         put({ date: when(!!clock), dateAs: as ?? get().dateAs ?? 'dmr', clock });

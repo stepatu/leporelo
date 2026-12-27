@@ -279,6 +279,7 @@ describe('rámečky k fotkám', () => {
     expect(takenAt(new Uint8Array(500))).toBeUndefined();
     expect(dateText('2026-05-23T14:07', 'dmr', 'after')).toBe("23 05 '26 14:07");
     expect(dateText('2026-05-23T14:07', 'dmrrrr', 'before')).toBe('14:07   23 05 2026');
+    expect(dateText('2026-05-23T14:07', 'dmr', 'only')).toBe('14:07');
     expect(dateText('2026-05-23', 'dmr', 'before')).toBe("23 05 '26");
     expect(dateText('2026-05-23T14:07', 'dmr')).toBe("23 05 '26");
   });

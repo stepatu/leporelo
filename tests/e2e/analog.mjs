@@ -64,8 +64,11 @@ export async function analog(browser, base, device, check) {
   }));
   await page.locator('.date-lit').nth(2).click();
   await page.waitForTimeout(200);
-  check('jde ukázat i čas', photos(await doc())[0].clock === 'after');
+  check('jde mít na fotce jen samotný čas', photos(await doc())[0].clock === 'only' && (await page.locator('.date-lit[aria-pressed="true"]').allTextContents()).join('|') === '14:07');
   await page.locator('.date-lit').nth(3).click();
+  await page.waitForTimeout(200);
+  check('jde ukázat i čas', photos(await doc())[0].clock === 'after');
+  await page.locator('.date-lit').nth(4).click();
   await page.waitForTimeout(200);
   check('čas může být i před datem a vybraná je vždy jedna podoba', photos(await doc())[0].clock === 'before' && (await page.locator('.date-lit[aria-pressed="true"]').allTextContents()).join('|') === "14:07   23 05 '26");
   await page.getByLabel('Datum a čas na fotce').fill('2026-05-24T18:30');
@@ -77,7 +80,7 @@ export async function analog(browser, base, device, check) {
   check('jde se vrátit k času vyfocení', photos(await doc())[0].date === '2026-05-23T14:07' && await page.locator('.date-chip', { hasText: 'Podle fotky' }).isHidden());
   await page.getByLabel('Datum a čas na fotce').fill('2026-05-24T18:30');
   await page.waitForTimeout(120);
-  check('datum nabízí čtyři podoby s vybraným dnem', (await page.locator('.date-lit').allTextContents()).join('|') === "24 05 '26|24 05 2026|24 05 '26 18:30|18:30   24 05 '26");
+  check('datum nabízí pět podob s vybraným dnem', (await page.locator('.date-lit').allTextContents()).join('|') === "24 05 '26|24 05 2026|18:30|24 05 '26 18:30|18:30   24 05 '26");
   await page.locator('.date-lit').nth(1).click();
   await page.waitForTimeout(120);
   check('podoba data se uloží', photos(await doc())[0].dateAs === 'dmrrrr');
