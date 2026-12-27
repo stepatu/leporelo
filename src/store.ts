@@ -9,6 +9,8 @@ export interface AssetRec {
   w: number;
   h: number;
   created: number;
+  /** kdy byla fotka nebo video pořízené, místní čas RRRR-MM-DDTHH:MM */
+  taken?: string;
   type: string;
   full: ArrayBuffer;
   prevType: string;

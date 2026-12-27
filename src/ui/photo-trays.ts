@@ -1,8 +1,9 @@
+import { localTime } from '../exif';
 import { loadFont } from '../fonts';
 import { DATE_STYLES, dateText, FRAME_GROUPS, FRAMES } from '../frames';
 import { drawLayer } from '../render';
 import { applyLook, drawnLook, isGrey, FILTERS } from '../adjust';
-import { layerPic, preview } from '../assets';
+import { layerPic, preview, takenOf } from '../assets';
 import type { EditorState } from '../editor-state';
 import { catalog, framePhotos, gridAt, layoutFrame, leaves, MAX_CELLS, parse, sameLayout, setGrid } from '../grid';
 import { drawEffects } from '../effects';
@@ -195,7 +196,7 @@ export function styleTray(get: () => PhotoLayer, set: (c: Partial<PhotoLayer>) =
 
 // ---------- rámečky ----------
 
-const today = (): string => { const d = new Date(), two = (v: number) => String(v).padStart(2, '0'); return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`; };
+const now = (): string => localTime(new Date());
 
 /** Okraje filmu a papírové rámečky; na každé dlaždici je rovnou vybraná fotka. */
 export function frameTray(get: () => PhotoLayer, set: (c: Partial<PhotoLayer>) => void, commit: () => void, memo: Memo, toAll: () => void): Tray {
@@ -218,18 +219,29 @@ export function frameTray(get: () => PhotoLayer, set: (c: Partial<PhotoLayer>) =
     { id: 'datum', label: 'Datum', body: () => {
       // číslice se smí kreslit až s načteným písmem
       const put = (c: Partial<PhotoLayer>) => void loadFont('stroj').then(() => { set(c); commit(); });
-      const off = h('button', { type: 'button', class: 'date-chip', onclick: () => put({ date: undefined }) }, 'Bez');
-      const chips = DATE_STYLES.map((dateAs) => h('button', { type: 'button', class: 'date-chip date-lit', onclick: () => put({ date: get().date ?? today(), dateAs }) }));
-      const day = h('input', { type: 'date', aria: { label: 'Datum na fotce' }, onchange: () => { if (day.value) put({ date: day.value, dateAs: get().dateAs ?? (get().date ? 'rmd' : 'dmr') }); } });
-      return {
-        el: h('div', { class: 'panel-row' }, off, h('label', { class: 'date-pick' }, icon('calendar', 22), day), ...chips),
-        sync: () => {
-          const { date, dateAs = 'rmd' } = get() ?? {}, d = date ?? today();
-          off.setAttribute('aria-pressed', String(!date));
-          chips.forEach((c, i) => { c.textContent = dateText(d, DATE_STYLES[i]); c.setAttribute('aria-pressed', String(!!date && dateAs === DATE_STYLES[i])); });
-          day.value = d;
-        },
+      let own: string | undefined, known = false;
+      /** Nové datum je čas vyfocení; bez něj dnešek a upozornění. */
+      const first = (): string => {
+        const { date } = get();
+        if (date) return date.includes('T') ? date : `${date}T${(own ?? now()).slice(11)}`;
+        if (known && !own) toast('Tahle fotka v\u00a0sobě čas vyfocení nemá, nastav ho v\u00a0kalendáři.', { ms: 6000, brief: true });
+        return own ?? now();
       };
+      const off = h('button', { type: 'button', class: 'date-chip', onclick: () => put({ date: undefined, clock: undefined }) }, 'Bez');
+      const chips = DATE_STYLES.map((dateAs) => h('button', { type: 'button', class: 'date-chip date-lit', onclick: () => put({ date: first(), dateAs }) }));
+      const clock = h('button', { type: 'button', class: 'date-chip date-lit date-clock', aria: { label: 'Čas vyfocení' }, onclick: () => put({ date: first(), dateAs: get().dateAs ?? 'dmr', clock: !get().clock || undefined }) });
+      const day = h('input', { type: 'datetime-local', aria: { label: 'Datum a čas na fotce' }, onchange: () => { if (day.value) put({ date: day.value.slice(0, 16), dateAs: get().dateAs ?? 'dmr' }); } });
+      const sync = () => {
+        const { date, dateAs = 'dmr', clock: on } = get() ?? {}, d = date ?? own ?? now(), time = d.slice(11) || (own ?? now()).slice(11);
+        off.setAttribute('aria-pressed', String(!date));
+        chips.forEach((c, i) => { c.textContent = dateText(d, DATE_STYLES[i]); c.setAttribute('aria-pressed', String(!!date && dateAs === DATE_STYLES[i])); });
+        clock.textContent = time;
+        clock.setAttribute('aria-pressed', String(!!date && !!on));
+        day.value = `${d.slice(0, 10)}T${time}`;
+      };
+      const { asset } = get();
+      if (asset) void takenOf(asset).then((t) => { own = t; known = true; sync(); }, () => undefined);
+      return { el: h('div', { class: 'panel-row' }, off, h('label', { class: 'date-pick' }, icon('calendar', 22), day), clock, ...chips), sync };
     } },
     { id: 'sirka', label: 'Šířka', body: () => slider({ label: 'Šířka rámečku', min: 0.4, max: 2, step: 0.05, zero: 1, fmt: (v) => `${Math.round(v * 100)}\u00a0%`, commit, get: () => get()?.frm?.k ?? 1, set: (k) => { const f = get()?.frm; if (f) set({ frm: { ...f, k } }); } }) },
   ], FRAMES.find((f) => f.id === get().frm?.id)?.group ?? memo.start, memo.onTab, [{ label: 'Použít na všechny fotky', run: toAll }]);

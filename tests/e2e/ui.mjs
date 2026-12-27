@@ -21,6 +21,17 @@ const picture = (page, w, h, hue) => page.evaluate(async ([w, h, hue]) => {
   return c.toDataURL('image/jpeg', 0.9).split(',')[1];
 }, [w, h, hue]);
 
+const exif = (when) => {
+  const t = Buffer.alloc(64);
+  t.write('II', 0, 'latin1'); t.writeUInt16LE(42, 2); t.writeUInt32LE(8, 4);
+  t.writeUInt16LE(1, 8); t.writeUInt16LE(0x8769, 10); t.writeUInt16LE(4, 12); t.writeUInt32LE(1, 14); t.writeUInt32LE(26, 18);
+  t.writeUInt16LE(1, 26); t.writeUInt16LE(0x9003, 28); t.writeUInt16LE(2, 30); t.writeUInt32LE(20, 32); t.writeUInt32LE(44, 36);
+  t.write(when, 44, 'latin1');
+  const body = Buffer.concat([Buffer.from('Exif\0\0', 'latin1'), t]), head = Buffer.from([0xff, 0xe1, 0, 0]);
+  head.writeUInt16BE(body.length + 2, 2);
+  return Buffer.concat([head, body]);
+};
+
 export async function open(browser, base, device) {
   const ctx = await browser.newContext({ ...device, defaultBrowserType: undefined, viewport: VIEW, acceptDownloads: true });
   const page = await ctx.newPage();
@@ -55,6 +66,8 @@ export async function open(browser, base, device) {
   for (const [name, w, h, hue] of [['L1', 1800, 1200, 0], ['L2', 1800, 1200, 60], ['P1', 1200, 1800, 120], ['P2', 1200, 1800, 200], ['S1', 1400, 1400, 260], ['PAN', 5400, 1500, 300]]) {
     files[name] = { name: `${name}.jpg`, mimeType: 'image/jpeg', buffer: Buffer.from(await picture(page, w, h, hue), 'base64') };
   }
+  // fotka s časem vyfocení uvnitř, jak ji ukládá foťák
+  files.EXIF = { ...files.L1, name: 'EXIF.jpg', buffer: Buffer.concat([files.L1.buffer.subarray(0, 2), exif('2026:05:23 14:07:31'), files.L1.buffer.subarray(2)]) };
   const pick = async (act, names) => {
     const [fc] = await Promise.all([page.waitForEvent('filechooser'), typeof act === 'string' ? tool(act) : act()]);
     await fc.setFiles(names.map((n) => files[n]));

@@ -370,17 +370,17 @@ export function drawFrame(ctx: Ctx, l: Framed, rnd: () => number): void {
   ctx.restore();
 }
 
-/** Podoba data: den první s krátkým nebo celým rokem, nebo rok první jako na starých kompaktech. */
-export type DateStyle = 'dmr' | 'dmrrrr' | 'rmd';
-export const DATE_STYLES: DateStyle[] = ['dmr', 'dmrrrr', 'rmd'];
-/** `date` je RRRR-MM-DD. */
-export function dateText(date: string, style: DateStyle = 'rmd'): string {
-  const [y, m, d] = date.split('-');
-  return style === 'dmr' ? `${d} ${m} '${y.slice(2)}` : style === 'dmrrrr' ? `${d} ${m} ${y}` : `'${y.slice(2)} ${m} ${d}`;
+/** Podoba data: den, měsíc a krátký nebo celý rok. */
+export type DateStyle = 'dmr' | 'dmrrrr';
+export const DATE_STYLES: DateStyle[] = ['dmr', 'dmrrrr'];
+/** `date` je RRRR-MM-DD, případně i s THH:MM; `clock` přidá čas. */
+export function dateText(date: string, style: DateStyle = 'dmr', clock = false): string {
+  const [day, time] = date.split('T'), [y, m, d] = day.split('-');
+  return `${d} ${m} ${style === 'dmrrrr' ? y : `'${y.slice(2)}`}${clock && time ? ` ${time}` : ''}`;
 }
 
 /** Oranžové datum v rohu fotky jako z kompaktu. */
-export function drawDate(ctx: Ctx, p: Pane, date: string, style?: DateStyle): void {
+export function drawDate(ctx: Ctx, p: Pane, date: string, style?: DateStyle, clock?: boolean): void {
   const u = Math.min(p.w, p.h), s = 0.04 * u, m = ctx.getTransform();
   ctx.save();
   ctx.font = `700 ${s}px "Svenk Stroj", monospace`;
@@ -390,6 +390,6 @@ export function drawDate(ctx: Ctx, p: Pane, date: string, style?: DateStyle): vo
   ctx.shadowColor = 'rgba(255,84,20,.95)';
   ctx.shadowBlur = s * 0.4 * Math.hypot(m.a, m.b);
   ctx.fillStyle = '#FF9A3C';
-  for (let i = 0; i < 2; i++) ctx.fillText(dateText(date, style), p.x + p.w / 2 - 0.065 * u, p.y + p.h / 2 - 0.06 * u);
+  for (let i = 0; i < 2; i++) ctx.fillText(dateText(date, style, clock), p.x + p.w / 2 - 0.065 * u, p.y + p.h / 2 - 0.06 * u);
   ctx.restore();
 }

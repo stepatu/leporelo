@@ -2,6 +2,7 @@
  * Čtení a výroba videa přes WebCodecs. Celý modul se načítá až s prvním videem
  * (viz `import('./video')`), aby appka s fotkami startovala stejně rychle.
  */
+import { localTime } from './exif';
 import {
   AudioBufferSink, AudioBufferSource, BlobSource, BufferTarget, canEncodeAudio, CanvasSink, CanvasSource, Conversion, EncodedAudioPacketSource, EncodedPacketSink,
   getFirstEncodableAudioCodec, getFirstEncodableVideoCodec, Input, MP4, Mp4OutputFormat, Output, QTFF, VideoSampleSink, WEBM, type AudioCodec, type InputAudioTrack, type VideoCodec, type VideoSample,
@@ -19,6 +20,15 @@ import { getAsset } from './store';
 const open = (blob: Blob): Input => new Input({ source: new BlobSource(blob), formats: [MP4, QTFF, WEBM] });
 
 /** Zjistí rozměry a délku a vrátí první obrázek jako náhled. */
+/** Kdy bylo video natočené, pokud to v souboru je. */
+export async function recorded(blob: Blob): Promise<string | undefined> {
+  const input = open(blob);
+  try {
+    const d = (await input.getMetadataTags()).date;
+    return d && d.getFullYear() > 1990 ? localTime(d) : undefined;
+  } catch { return undefined; } finally { input.dispose(); }
+}
+
 export async function probe(blob: Blob): Promise<{ w: number; h: number; dur: number; audio: boolean; poster: HTMLCanvasElement }> {
   const input = open(blob);
   try {

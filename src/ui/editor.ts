@@ -2,7 +2,7 @@ import { saveTemplate } from '../templates';
 import { drawRow, fitRow, strip } from '../strip';
 import { ACCENT, INK, veil } from '../theme';
 import { cleanAdjust } from '../adjust';
-import { dropPreviews, importMedia, layerPic, loadPreviews, lostVideos, PhotoError, watchSaving } from '../assets';
+import { dropPreviews, importMedia, layerPic, loadPreviews, lostVideos, PhotoError, watchSaving, takenOf } from '../assets';
 import { EditorState } from '../editor-state';
 import { loadFonts } from '../fonts';
 import { backAt, setBack, frameOf, framePhotos, gridAt, layoutFrame, release } from '../grid';
@@ -439,9 +439,14 @@ export async function renderEditor(root: HTMLElement, id: string, goHome: () => 
         });
       case 'frame':
         return frameTray(photoNow, (ch) => ed.patch(l!.id, (x) => clampCrop({ ...(x as PhotoLayer), ...ch })), commit, memo('frame'), () => {
-          const { frm, date, dateAs } = photoNow();
-          ed.apply({ ...ed.doc, layers: ed.doc.layers.map((x) => (x.type === 'photo' && x.asset ? clampCrop({ ...x, frm, date, dateAs }) : x)) });
-          toast(frm || date ? 'Rámeček mají teď všechny fotky' : 'Rámečky jsou pryč ze všech fotek', { action: 'Vrátit', onAction: () => ed.undo() });
+          const { frm, date, dateAs, clock, asset } = photoNow();
+          void (async () => {
+            // datum podle vyfocení dostane každá fotka svoje, ručně nastavené je pro všechny stejné
+            const own = new Map<string, string | undefined>();
+            if (date && date === await takenOf(asset!)) for (const x of ed.doc.layers) if (x.type === 'photo' && x.asset) own.set(x.id, await takenOf(x.asset));
+            ed.apply({ ...ed.doc, layers: ed.doc.layers.map((x) => (x.type === 'photo' && x.asset ? clampCrop({ ...x, frm, date: own.get(x.id) ?? date, dateAs, clock }) : x)) });
+            toast(frm || date ? 'Mají to teď všechny fotky' : 'Rámečky jsou pryč ze všech fotek', { action: 'Vrátit', onAction: () => ed.undo() });
+          })();
         });
       case 'position': return positionTray(ed, stage);
       case 'crop': return cropTray(photoNow, (fn) => ed.patch(l!.id, (x) => clampCrop(fn(x as PhotoLayer))), commit);

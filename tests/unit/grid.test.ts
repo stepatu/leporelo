@@ -1,3 +1,4 @@
+import { takenAt } from '../../src/exif';
 import { edgeId, edgeOf } from '../../src/edges';
 import { DATE_STYLES, dateText, edgeAround, FRAMES, paneOf } from '../../src/frames';
 import { describe, expect, it } from 'vitest';
@@ -260,14 +261,31 @@ describe('rámečky k fotkám', () => {
     expect(edgeAround({ ...l, bw: 50 })).toBe(50);
     expect(edgeAround({ w: 900, h: 600, bw: 50 })).toBe(0);
   });
-  it('datum umí tři podoby, evropsky den první', () => {
-    expect(DATE_STYLES.map((s) => dateText('2026-12-27', s))).toEqual(["27 12 '26", '27 12 2026', "'26 12 27"]);
-    expect(dateText('2005-01-09')).toBe("'05 01 09");
+  it('datum má dvě podoby, vždy den první', () => {
+    expect(DATE_STYLES.map((s) => dateText('2026-12-27', s))).toEqual(["27 12 '26", '27 12 2026']);
+    expect(dateText('2005-01-09')).toBe("09 01 '05");
+  });
+  it('čas vyfocení se přečte z EXIF v obou pořadích bajtů a chybějící nevadí', () => {
+    for (const le of [true, false]) {
+      const t = new DataView(new ArrayBuffer(80)), order = le ? 0x4949 : 0x4d4d, text = '2026:05:23 14:07:31';
+      t.setUint16(0, order); t.setUint16(2, 42, le); t.setUint32(4, 8, le);
+      t.setUint16(8, 1, le); t.setUint16(10, 0x8769, le); t.setUint16(12, 4, le); t.setUint32(14, 1, le); t.setUint32(18, 26, le); t.setUint32(22, 0, le);
+      t.setUint16(26, 1, le); t.setUint16(28, 0x9003, le); t.setUint16(30, 2, le); t.setUint32(32, 20, le); t.setUint32(36, 44, le); t.setUint32(40, 0, le);
+      [...text].forEach((c, i) => t.setUint8(44 + i, c.charCodeAt(0)));
+      const file = new Uint8Array([0xff, 0xd8, 0xff, 0xe1, 0, 88, 0x45, 0x78, 0x69, 0x66, 0, 0, ...new Uint8Array(t.buffer), ...new Array(30).fill(0)]);
+      expect(takenAt(file)).toBe('2026-05-23T14:07');
+      expect(takenAt(file.slice(0, 60))).toBeUndefined();
+    }
+    expect(takenAt(new Uint8Array(500))).toBeUndefined();
+    expect(dateText('2026-05-23T14:07', 'dmr', true)).toBe("23 05 '26 14:07");
+    expect(dateText('2026-05-23T14:07', 'dmr')).toBe("23 05 '26");
   });
   it('datum z dřívějška se převede z rámečku na samostatný údaj', () => {
     const d = normalize({ ...emptyDoc('3:4', 1), layers: [{ ...newPhoto('a', 100, 100), frm: { id: 'datum', k: 1, n: 261227 } }] }), l = d.layers[0] as PhotoLayer;
     expect([l.frm, l.date]).toEqual([undefined, '2026-12-27']);
     expect(fontsOf(d)).toEqual(['stroj']);
+    const old = normalize({ ...emptyDoc('3:4', 1), layers: [{ ...newPhoto('a', 100, 100), date: '2026-12-27', dateAs: 'rmd' as never }] }).layers[0] as PhotoLayer;
+    expect(dateText(old.date!, old.dateAs)).toBe("27 12 '26");
   });
   it('bez rámečku se nic nemění', () => expect(paneOf({ w: 300, h: 200 })).toEqual({ x: 0, y: 0, w: 300, h: 200 }));
 });

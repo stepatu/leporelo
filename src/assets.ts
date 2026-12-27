@@ -1,3 +1,4 @@
+import { takenAt } from './exif';
 import { applyLook, lookKey, needsPixels } from './adjust';
 import { develop, type Dev } from './develop';
 import { MAX_CLIP, uid, type PhotoLayer, type VideoClip } from './model';
@@ -161,6 +162,14 @@ export async function importMedia(file: File): Promise<Imported> {
   return mime.startsWith('video/') ? importVideo(file) : importPhoto(file);
 }
 
+/** Čas pořízení. U fotek přidaných dřív se dočte z uloženého originálu, pokud ho appka nemusela zmenšit. */
+export async function takenOf(id: string): Promise<string | undefined> {
+  const rec = await getAsset(id);
+  if (!rec || rec.taken) return rec?.taken;
+  const clip = await videoBlob(id);
+  return clip ? (await import('./video')).recorded(clip) : takenAt(new Uint8Array(rec.full));
+}
+
 /** Čerstvě vybraná videa, než se dopíšou na disk; pracovat se s nimi dá hned. */
 const fresh = new Map<string, Blob>();
 export const videoBlob = async (id: string): Promise<Blob | undefined> => fresh.get(id) ?? (await getAsset(id))?.video;
@@ -180,7 +189,7 @@ export async function lostVideos(layers: { type: string }[]): Promise<number> {
 }
 
 async function importVideo(file: File): Promise<Imported> {
-  const { probe } = await import('./video');
+  const { probe, recorded } = await import('./video');
   const v = await probe(file).catch((e: unknown) => {
     throw e instanceof PhotoError ? e : new PhotoError('dekódování', `video, ${(file.size / 1e6).toFixed(0)} MB, ${e instanceof Error ? e.message || e.name : 'neznámá chyba'}`);
   });
@@ -188,7 +197,7 @@ async function importVideo(file: File): Promise<Imported> {
   try {
     const prev = await resized(src, PREVIEW_AREA, 'image/jpeg', 0.84), bytes = await prev.blob.arrayBuffer();
     const rec: AssetRec = {
-      id: uid(), w: v.w, h: v.h, created: Date.now(), type: 'image/jpeg', full: bytes, prevType: 'image/jpeg', prev: bytes,
+      id: uid(), w: v.w, h: v.h, created: Date.now(), taken: await recorded(file), type: 'image/jpeg', full: bytes, prevType: 'image/jpeg', prev: bytes,
     };
     try { await putAsset(rec); } catch (e) {
       if (e instanceof DOMException && e.name === 'QuotaExceededError') throw e;
@@ -223,7 +232,7 @@ export async function importPhoto(file: File): Promise<{ id: string; w: number; 
     const full = keep ? { blob: new Blob([bytes], { type: mime }), w: src.w, h: src.h } : await resized(src, FULL_AREA, type, 0.93);
     const prev = await resized(src, PREVIEW_AREA, type, 0.86);
     const rec: AssetRec = {
-      id: uid(), w: full.w, h: full.h, created: Date.now(),
+      id: uid(), w: full.w, h: full.h, created: Date.now(), taken: takenAt(new Uint8Array(bytes)),
       type: full.blob.type, full: keep ? bytes : await full.blob.arrayBuffer(),
       prevType: prev.blob.type, prev: await prev.blob.arrayBuffer(),
     };

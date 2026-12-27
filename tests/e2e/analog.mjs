@@ -28,7 +28,7 @@ export async function analog(browser, base, device, check) {
 
   // --- rámečky ---
   await start(page);
-  await pick('Galerie', ['L1']);
+  await pick('Galerie', ['EXIF']);
   if (await page.getByText('Hotovo', { exact: true }).count()) await tool('Hotovo');
   d = await doc();
   const v = await view(d, 0), c = v.at(photos(d)[0].x, photos(d)[0].y);
@@ -51,13 +51,18 @@ export async function analog(browser, base, device, check) {
   check('rámeček a jeho šířka se uloží', photos(d)[0].frm.id === 'instant-mini' && photos(d)[0].frm.k === 1.5);
   // --- datum, okraj a rohy fungují i s rámečkem ---
   await page.locator('.tab', { hasText: /^Datum$/ }).click();
-  await page.locator('.date-lit').first().click();
-  await page.getByLabel('Datum na fotce').fill('2026-05-23');
+  await page.locator('.date-lit:not(.date-clock)').first().click();
+  await page.waitForTimeout(250);
+  check('datum se předvyplní podle času vyfocení', photos(await doc())[0].date === '2026-05-23T14:07');
+  await page.getByLabel('Čas vyfocení').click();
+  await page.waitForTimeout(200);
+  check('jde ukázat i čas', photos(await doc())[0].clock === true && (await page.getByLabel('Čas vyfocení').textContent()) === '14:07');
+  await page.getByLabel('Datum a čas na fotce').fill('2026-05-24T18:30');
   await page.waitForTimeout(150);
   d = await doc();
-  check('datum jde přidat k rámečku a vybrat den', photos(d)[0].date === '2026-05-23' && photos(d)[0].dateAs === 'dmr' && photos(d)[0].frm.id === 'instant-mini');
-  check('datum nabízí tři podoby s vybraným dnem', (await page.locator('.date-lit').allTextContents()).join('|') === "23 05 '26|23 05 2026|'26 05 23");
-  await page.locator('.date-lit').nth(1).click();
+  check('datum jde přidat k rámečku a vybrat den', photos(d)[0].date === '2026-05-24T18:30' && photos(d)[0].dateAs === 'dmr' && photos(d)[0].frm.id === 'instant-mini');
+  check('datum nabízí dvě podoby s vybraným dnem', (await page.locator('.date-lit:not(.date-clock)').allTextContents()).join('|') === "24 05 '26|24 05 2026");
+  await page.locator('.date-lit:not(.date-clock)').nth(1).click();
   await page.waitForTimeout(120);
   check('podoba data se uloží', photos(await doc())[0].dateAs === 'dmrrrr');
   const red = () => page.evaluate(() => { const c = document.querySelector('.stage'), p = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < p.length; i += 4) if (p[i] === 229 && p[i + 1] === 65 && p[i + 2] === 43) n++; return n; });
