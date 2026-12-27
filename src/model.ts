@@ -23,7 +23,10 @@ export const FORMATS: { up: Ratio; wide: Ratio; use: string }[] = [
 ];
 export type Mask = 'rect' | 'circle' | 'arch';
 export type Align = 'left' | 'center' | 'right';
-export type FontId = 'grotesk' | 'plakat' | 'oblouk' | 'kniha' | 'moda' | 'rukopis' | 'stroj' | 'mriz';
+export type FontId =
+  | 'podpis' | 'neha' | 'pero' | 'zavoj' | 'magazin' | 'moda' | 'salon' | 'vanek' | 'cista'
+  | 'plakat' | 'uder' | 'titul' | 'siroka' | 'oblouk' | 'blok' | 'zlom'
+  | 'rukopis' | 'vzkaz' | 'skica' | 'stetec' | 'grotesk' | 'kniha' | 'elite' | 'stroj' | 'redakce';
 
 interface Base {
   id: string;
@@ -101,6 +104,10 @@ export interface TextLayer extends Base {
   align: Align;
   /** šířka, na které se řádky zalomí; null = nezalamovat */
   wrap: number | null;
+  /** podklad: jeden blok, nebo pás pod každým řádkem; `r` je zaoblení 0–1 */
+  bg?: { kind: 'blok' | 'radky'; c: string; op: number; r: number };
+  /** stín 0–1 */
+  sh?: number;
 }
 
 export interface ShapeLayer extends Base {
@@ -119,7 +126,14 @@ export interface ShapeLayer extends Base {
 
 export type Layer = PhotoLayer | TextLayer | ShapeLayer;
 
+/** Přechod mezi snímky v Reelu. */
+export type Cut = 'svenk' | 'prolnuti' | 'strih';
+
 export interface Doc {
+  /** podle čeho se nabídne export a náhled ovládacích prvků */
+  kind?: 'post' | 'story' | 'reel';
+  /** Reel: kolik sekund má snímek bez videa a jak se střídají */
+  reel?: { sec: number; cut: Cut };
   ratio: Ratio;
   frames: number;
   bg: string;
@@ -224,6 +238,8 @@ export function putPhoto(l: PhotoLayer, p: PhotoLayer): PhotoLayer {
 export const newPhoto = (asset: string, iw: number, ih: number): PhotoLayer => ({
   id: uid(), type: 'photo', x: 0, y: 0, w: iw, h: ih, rot: 0, mask: 'rect', asset, iw, ih, cx: 0, cy: 0, cz: 1,
 });
+
+export const REEL_DEFAULT: { sec: number; cut: Cut } = { sec: 3, cut: 'svenk' };
 
 export function newText(doc: Doc, text: string, x: number): TextLayer {
   return {

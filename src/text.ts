@@ -1,4 +1,4 @@
-import { cssFont, fontDef } from './fonts';
+import { cssFont, fontDef, fontReady } from './fonts';
 import type { TextLayer } from './model';
 
 /** Rozvržení textu v násobcích velikosti písma, aby šlo při zvětšování použít znovu. */
@@ -13,8 +13,6 @@ export interface TextLayout {
 const REF = 100;
 let ctx: CanvasRenderingContext2D | null = null;
 const cache = new Map<string, TextLayout>();
-
-export function clearTextCache(): void { cache.clear(); }
 
 export function layoutText(l: Pick<TextLayer, 'text' | 'font' | 'size' | 'wrap'>): TextLayout {
   const wrapEm = l.wrap === null ? null : l.wrap / l.size;
@@ -47,7 +45,8 @@ export function layoutText(l: Pick<TextLayer, 'text' | 'font' | 'size' | 'wrap'>
     lh: def.lh,
     cap: (ctx.measureText('H').actualBoundingBoxAscent || 70) / REF,
   };
+  // s náhradním písmem by si paměť zapamatovala špatné šířky
   if (cache.size > 400) cache.clear();
-  cache.set(key, out);
+  if (fontReady(l.font)) cache.set(key, out);
   return out;
 }

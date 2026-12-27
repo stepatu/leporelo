@@ -9,7 +9,7 @@ const saved = (page) => page.evaluate(() => new Promise((ok, fail) => {
   r.onerror = () => fail(r.error);
   r.onsuccess = () => {
     const q = r.result.transaction('projects').objectStore('projects').getAll();
-    q.onsuccess = () => { r.result.close(); ok(q.result.sort((a, b) => b.updated - a.updated).map(({ thumb, ...p }) => ({ ...p, thumb: thumb?.byteLength ?? 0 }))); };
+    q.onsuccess = () => { r.result.close(); ok(q.result.sort((a, b) => b.updated - a.updated).map(({ cover, ...p }) => ({ ...p, cover: cover?.byteLength ?? 0 }))); };
   };
 }));
 const picture = (page, w, h, hue) => page.evaluate(async ([w, h, hue]) => {
@@ -71,13 +71,13 @@ export async function open(browser, base, device) {
 }
 const leaves = (t) => ('l' in t ? [t.l] : t.k.flatMap(leaves));
 export const cells = (d, frame) => { const g = d.grids.find((x) => x.frame === frame); return g ? leaves(g.tree).map((id) => d.layers.find((l) => l.id === id)) : []; };
-export const start = async (page, format = '3:4') => { await page.locator('.home-foot .btn').click(); if (format === '3:4') await page.locator('.start', { hasText: 'Příspěvek' }).click(); else { await page.locator('.start', { hasText: 'Jiné' }).click(); await page.locator('.formats button', { hasText: format }).click(); } await page.waitForSelector('.stage'); await page.waitForTimeout(250); };
+export const start = async (page, format = '3:4') => { await page.locator('.home-foot .btn').click(); if (format === '3:4') await page.locator('.start', { hasText: 'Příspěvek' }).click(); else if (format === 'Reel') await page.locator('.start', { hasText: 'Reel' }).click(); else { await page.locator('.start', { hasText: 'Jiné' }).click(); await page.locator('.formats button', { hasText: format }).click(); } await page.waitForSelector('.stage'); await page.waitForTimeout(250); };
 
 /** Rozvržení, stránky a volné fotky. */
 export async function layouts(browser, base, device, check) {
   const { ctx, page, T, tool, doc, pick, view, errors } = await open(browser, base, device);
   await page.locator('.home-foot .btn').click();
-  check('nový projekt: Příspěvek 3:4, Story 9:16, Jiné', (await page.locator('.start > span:last-child').allTextContents()).slice(0, 2).join() === '3:4,9:16');
+  check('nový projekt: Příspěvek, Story, Reel, Jiné', (await page.locator('.start > span:last-child').allTextContents()).slice(0, 3).join() === '3:4,9:16,9:16');
   await page.locator('.start', { hasText: 'Jiné' }).click();
   check('formáty: 3:4 první, vše na výšku', (await page.locator('.formats strong').allTextContents()).join() === '3:4,9:16,4:5,1:1' && await page.locator('.segmented [aria-pressed="true"]').textContent() === 'Na výšku');
   await page.locator('.formats button').first().click();
@@ -271,18 +271,43 @@ export async function editing(browser, base, device, check, { goOffline }) {
   check('uvolnění z rozvržení', !(await photo()).grid);
   await tool('Hotovo');
 
+  // --- psaní přímo na plátně ---
   await tool('Text');
-  await page.locator('.write').fill('Žluťoučký kůň\nu řeky');
-  await page.locator('.writer .btn', { hasText: 'Hotovo' }).click();
+  check('text se píše přímo na snímku', await page.locator('.stage-wrap .write').count() === 1 && await page.evaluate(() => document.activeElement?.className === 'write') && await page.locator('dialog[open]').count() === 0);
+  await page.keyboard.type('Žluťoučký kůň');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('u řeky');
+  const caret = await page.locator('.write').boundingBox(), stageBox = await page.locator('.stage').boundingBox();
+  check('psaný text je celý vidět', caret.x > stageBox.x - 2 && caret.y > stageBox.y && caret.y < stageBox.y + stageBox.height / 2 + 60);
+  await page.locator('.write-bar .btn', { hasText: 'Hotovo' }).click();
+  await page.waitForTimeout(200);
   await tool('Písmo');
-  await page.locator('.font-chip', { hasText: 'Plakát' }).click();
+  check('skupiny písem', (await page.locator('.tabs .tab').allTextContents()).join() === 'Svatební,Tučná,Ručně psaná,Klasická,Typewriter');
+  const names = [];
+  for (const g of ['Svatební', 'Tučná', 'Ručně psaná', 'Klasická', 'Typewriter']) { await page.locator('.tab', { hasText: g }).click(); names.push(...await page.locator('.font-chip').allTextContents()); }
+  check('nová písma bez Mříže', names.length === 25 && !names.includes('Mříž') && names.includes('Typewriter'), names.join(', '));
+  await page.locator('.tab', { hasText: 'Svatební' }).click();
+  await page.locator('.font-chip', { hasText: 'Podpis' }).click();
   await tool('Barva');
   await page.getByLabel('Rajče').click();
+  await tool('Podklad');
+  await page.locator('.segmented button', { hasText: 'Řádky' }).click();
+  await page.locator('.tab', { hasText: 'Barva podkladu' }).click();
+  await page.getByLabel('Bílá').click();
+  await page.locator('.tab', { hasText: 'Rohy' }).click();
+  await page.getByLabel('Rohy podkladu', { exact: true }).fill('0.5');
+  await page.locator('.tab', { hasText: 'Stín' }).click();
+  await page.getByLabel('Stín textu', { exact: true }).fill('0.6');
   await tool('Velikost');
-  await page.getByLabel('Velikost textu').fill('700');
+  await page.getByLabel('Velikost textu').fill('500');
   await page.getByLabel('Vlevo').click();
   const text = (await doc()).layers.find((l) => l.type === 'text');
-  check('text: obsah, písmo, barva, velikost, zarovnání', text.text === 'Žluťoučký kůň\nu řeky' && text.font === 'plakat' && text.color === '#E5412B' && text.size > 300 && text.align === 'left');
+  check('text: obsah, písmo, barva, podklad, stín, zarovnání', text.text === 'Žluťoučký kůň\nu řeky' && text.font === 'podpis' && text.color === '#E5412B' && text.bg.kind === 'radky' && text.bg.c === '#FFFFFF' && text.bg.r === 0.5 && text.sh === 0.6 && text.align === 'left');
+  await tool('Psát');
+  await page.keyboard.type('!');
+  await page.locator('.write-bar .btn', { hasText: 'Zrušit' }).click();
+  await page.waitForTimeout(150);
+  check('zrušit vrátí původní text', (await doc()).layers.find((l) => l.type === 'text').text === text.text);
   await tool('Dozadu');
   check('pořadí vrstev', (await doc()).layers[0].type === 'text');
   await tool('Duplikovat');
@@ -319,10 +344,15 @@ export async function editing(browser, base, device, check, { goOffline }) {
   await page.waitForTimeout(350);
   d = await doc();
   await page.getByLabel('Náhled', { exact: true }).click();
+  check('náhled Story ukazuje ovládání Instagramu', await page.locator('.pv-chrome').isVisible() && (await page.locator('.pv .segmented button').allTextContents()).join() === 'Story,Reel,Bez ovládání');
   await page.locator('.pv-track').evaluate((el) => el.scrollTo({ left: el.clientWidth, behavior: 'instant' }));
   await page.waitForTimeout(200);
   check('náhled listuje po snímcích', await page.locator('.pv-count').textContent() === `2 / ${d.frames}`);
+  await page.locator('.pv .segmented button', { hasText: 'Bez' }).click();
+  check('ovládání jde vypnout', !(await page.locator('.pv-chrome').isVisible()));
   await page.getByLabel('Zavřít náhled').click();
+  await tool('Ovládání');
+  await tool('Ovládání');
 
   await page.locator('.topbar .btn', { hasText: 'Export' }).click();
   check('nabídka rozlišení', (await page.locator('.size-px').allTextContents()).join() === '720 × 1280,1080 × 1920,2160 × 3840' && await page.locator('.size-card[aria-pressed="true"]').textContent().then((t) => t.includes('Instagram')));
@@ -331,7 +361,7 @@ export async function editing(browser, base, device, check, { goOffline }) {
   await page.locator('.btn', { hasText: 'Vytvořit' }).click();
   await page.waitForSelector('.thumbs', { timeout: 20000 });
   check('maximální rozlišení', await dims() === '2160×3840', await dims());
-  await page.locator('.link', { hasText: 'Změnit rozlišení' }).click();
+  await page.locator('.link', { hasText: 'Změnit nastavení' }).click();
   await page.locator('.size-card').nth(1).click();
   await page.locator('.btn', { hasText: 'Vytvořit' }).click();
   await page.waitForSelector('.thumbs', { timeout: 20000 });
@@ -358,7 +388,7 @@ export async function editing(browser, base, device, check, { goOffline }) {
   await page.getByLabel('Zpět na přehled').click();
   await page.waitForSelector('.card');
   const rec = (await saved(page))[0];
-  check('projekt má uložený náhled', rec.thumb > 1000);
+  check('projekt má čtvercový náhled v mřížce', rec.cover > 1000 && await page.locator('.card-pic canvas').first().evaluate((c) => c.width === c.height));
   await page.evaluate(() => navigator.serviceWorker.ready);
   await page.reload();
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
@@ -368,7 +398,7 @@ export async function editing(browser, base, device, check, { goOffline }) {
   await page.locator('.card-open').click();
   await page.waitForSelector('.stage');
   const fonts = await page.evaluate(() => [...document.fonts].filter((f) => f.status === 'loaded').length);
-  check('offline: otevře se projekt i s písmy', fonts === 16, `${fonts} z 16 řezů`);
+  check('offline: otevře se projekt i s písmy', fonts >= 4 && await page.evaluate(() => document.fonts.check('500 20px "Svenk Podpis"', 'řž')), `${fonts} řezů`);
   await pick('Galerie', ['S1']);
   await page.locator('dialog .btn-main').click();
   check('offline: jde přidat další fotku', (await doc()).layers.filter((l) => l.asset).length === d.layers.filter((l) => l.asset).length + 1);
@@ -383,10 +413,12 @@ export async function editing(browser, base, device, check, { goOffline }) {
   await page.getByLabel(/^Možnosti/).click();
   await page.getByLabel('Název').fill('Léto u řeky');
   await page.locator('.btn', { hasText: 'Přejmenovat' }).click();
-  await page.waitForSelector('text=Léto u řeky');
+  await page.getByLabel(/^Léto u řeky,/).waitFor();
   await page.getByLabel(/^Možnosti/).click();
   await page.locator('.menu button', { hasText: 'Duplikovat' }).click();
-  await page.waitForSelector('text=(kopie)');
+  await page.getByLabel(/^Léto u řeky \(kopie\),/).waitFor();
+  const tiles = await page.locator('.card').evaluateAll((l) => l.map((e) => e.getBoundingClientRect()).map((r) => [Math.round(r.top), Math.round(r.width), Math.round(r.height)]));
+  check('projekty jsou dlaždice vedle sebe po třech', tiles[0][0] === tiles[1][0] && tiles[0][1] === tiles[0][2] && tiles[0][1] > 120 && tiles[0][1] < 135, tiles[0].slice(1).join('×'));
   await page.getByLabel(/^Možnosti.*kopie/).click();
   await page.locator('.menu button', { hasText: 'Smazat' }).click();
   await page.locator('.btn-main', { hasText: 'Smazat' }).click();

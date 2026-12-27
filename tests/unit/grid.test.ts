@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { applyLook, cleanAdjust, curves, drawnLook, FILTERS, needsPixels, upgradeLook } from '../../src/adjust';
 import { blurPixels, workSize } from '../../src/develop';
-import { outSize } from '../../src/export';
+import { drawChrome, outside, safeBox } from '../../src/chrome';
+import { outSize, timeline } from '../../src/export';
+import { FONTS } from '../../src/fonts';
 import {
   autoTree, catalog, dropLeaf, framePhotos, gridAt, layoutFrame, leaves, MAX_CELLS, measure, moveDivider, parse, release, sameLayout, setGrid, shape, swapCells,
 } from '../../src/grid';
@@ -210,4 +212,28 @@ describe('rozmazání a rozlišení', () => {
     }
     expect(outSize(emptyDoc('3:4', 1), 2160)).toMatchObject({ w: 2160, h: 2880, k: 2 });
   });
+});
+
+describe('Reel', () => {
+  it('snímky na sebe navazují a překrývají se jen o přechod', () => {
+    const t = timeline([3, 8, 3], 'svenk');
+    expect(t.starts[1]).toBeCloseTo(3 - t.over);
+    expect(t.total).toBeCloseTo(14 - 2 * t.over);
+    expect(timeline([3, 8, 3], 'strih')).toMatchObject({ starts: [0, 3, 11], total: 14, over: 0 });
+    expect(timeline([2], 'prolnuti').total).toBe(2);
+  });
+  it('hlídá text pod ovládáním Instagramu', () => {
+    const s = safeBox('reel');
+    expect([Math.round(s.t), Math.round(s.b)]).toEqual([269, 1248]);
+    expect(outside({ l: 100, r: 900, t: 400, b: 600 }, 'reel')).toBe(false);
+    expect(outside({ l: 100, r: 900, t: 100, b: 200 }, 'story')).toBe(true);
+    expect(outside({ l: 100, r: 900, t: 1400, b: 1500 }, 'reel')).toBe(true);
+    expect(outside({ l: 100, r: 900, t: 1400, b: 1500 }, 'story')).toBe(false);
+    expect(typeof drawChrome).toBe('function');
+  });
+});
+
+it('písma mají jedinečná id a každá skupina něco nabízí', () => {
+  expect(new Set(FONTS.map((f) => f.id)).size).toBe(FONTS.length);
+  expect(['svatebni', 'tucna', 'psana', 'klasicka', 'stroj'].map((g) => FONTS.filter((f) => f.group === g).length)).toEqual([9, 7, 4, 2, 3]);
 });

@@ -10,23 +10,28 @@ import { layoutText } from './text';
 import { ink, TINTS } from './theme';
 import { coverScale, frameH, FRAME_W, type Doc, type Layer, type PhotoLayer, type ShapeLayer, type TextLayer } from './model';
 
-export type Pic = CanvasImageSource | null;
+/** Obrázek videa se kreslí sám, protože zná své otočení. */
+export interface Frame { draw(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number): void }
+export type Pic = CanvasImageSource | Frame | null;
 export type GetPic = (l: PhotoLayer) => Pic;
 type Ctx = CanvasRenderingContext2D;
 
 /** rozostření plného stínu v jednotkách plátna */
 const SHADOW = 60;
 
+/** odsazení podkladu textu v násobcích písma */
+const PAD_X = 0.3, PAD_Y = 0.12;
+
 export function sizeOf(l: Layer): { w: number; h: number } {
   if (l.type !== 'text') return { w: l.w, h: l.h };
-  const t = layoutText(l);
-  return { w: t.w * l.size, h: t.h * l.size };
+  const t = layoutText(l), p = l.bg ? 1 : 0;
+  return { w: (t.w + 2 * PAD_X * p) * l.size, h: (t.h + 2 * PAD_Y * p) * l.size };
 }
 
 /** Viditelné ohraničení včetně stínu a tloušťky čáry. */
 export function layerBounds(l: Layer): Box {
   const { w, h } = sizeOf(l);
-  const m = l.type === 'photo' ? (l.sh ? SHADOW * 1.6 : 0) : l.type === 'shape' && l.stroke ? l.stroke : 0;
+  const m = l.type === 'photo' ? (l.sh ? SHADOW * 1.6 : 0) : l.type === 'shape' && l.stroke ? l.stroke : l.type === 'text' ? l.size * 0.3 : 0;
   return boundsOf(l, w + 2 * m, h + 2 * m);
 }
 
@@ -49,13 +54,13 @@ export function maskPath(ctx: Ctx, l: MaskBox, grow = 0): void {
 }
 
 /** Celá fotka vůči středu rámečku: posun, otočení a zrcadlení výřezu. */
-export function drawContent(ctx: Ctx, l: PhotoLayer, pic: CanvasImageSource): void {
+export function drawContent(ctx: Ctx, l: PhotoLayer, pic: CanvasImageSource | Frame): void {
   const k = coverScale(l) * l.cz, w = l.iw * k, h = l.ih * k;
   ctx.save();
   ctx.translate(l.cx * l.w, l.cy * l.h);
   if (l.ct) ctx.rotate(l.ct);
   if (l.fx || l.fy) ctx.scale(l.fx ? -1 : 1, l.fy ? -1 : 1);
-  ctx.drawImage(pic, -w / 2, -h / 2, w, h);
+  if ('draw' in pic) pic.draw(ctx, -w / 2, -h / 2, w, h); else ctx.drawImage(pic, -w / 2, -h / 2, w, h);
   ctx.restore();
 }
 
@@ -133,16 +138,34 @@ function drawSlotPicture(ctx: Ctx, l: PhotoLayer): void {
 }
 
 function drawText(ctx: Ctx, l: TextLayer): void {
-  const t = layoutText(l);
+  const t = layoutText(l), k = scaleOf(ctx), W = t.w * l.size, top = (-t.h * l.size) / 2;
+  const at = (lw: number) => (l.align === 'left' ? -W / 2 : l.align === 'right' ? W / 2 - lw : -lw / 2);
+  const shade = () => {
+    ctx.shadowColor = `rgba(0,0,0,${0.2 + 0.6 * l.sh!})`;
+    ctx.shadowBlur = l.size * (0.05 + 0.3 * l.sh!) * k; // stín se nezvětšuje s transformací
+    ctx.shadowOffsetY = l.size * 0.05 * l.sh! * k;
+  };
+  if (l.bg) {
+    ctx.save();
+    ctx.globalAlpha *= l.bg.op;
+    ctx.fillStyle = l.bg.c;
+    if (l.sh) shade();
+    // všechny pásy v jedné cestě, aby se průhlednost v překryvu nesčítala
+    ctx.beginPath();
+    const px = PAD_X * l.size, py = PAD_Y * l.size, lh = t.lh * l.size;
+    const plate = (x: number, y: number, w: number, h: number) => ctx.roundRect(x, y, w, h, (l.bg!.r * Math.min(w, h)) / 2);
+    if (l.bg.kind === 'blok') plate(-W / 2 - px, top - py, W + 2 * px, t.h * l.size + 2 * py);
+    else t.lines.forEach((line, i) => { if (line.t.trim()) plate(at(line.w * l.size) - px, top + i * lh - py, line.w * l.size + 2 * px, lh + 2 * py); });
+    ctx.fill();
+    ctx.restore();
+  }
   ctx.font = cssFont(fontDef(l.font), l.size);
   ctx.fillStyle = l.color;
   ctx.textBaseline = 'alphabetic';
   ctx.textAlign = 'left';
-  const W = t.w * l.size, top = (-t.h * l.size) / 2;
+  if (l.sh && !l.bg) shade();
   t.lines.forEach((line, i) => {
-    const lw = line.w * l.size;
-    const x = l.align === 'left' ? -W / 2 : l.align === 'right' ? W / 2 - lw : -lw / 2;
-    ctx.fillText(line.t, x, top + (i + 0.5) * t.lh * l.size + (t.cap * l.size) / 2);
+    ctx.fillText(line.t, at(line.w * l.size), top + (i + 0.5) * t.lh * l.size + (t.cap * l.size) / 2);
   });
 }
 
@@ -192,15 +215,17 @@ export function drawLayer(ctx: Ctx, l: Layer, pic: Pic, slots = true, flat?: Fla
  * Plátno `ctx` má mít šířku `width * k` pixelů.
  */
 export function drawSlice(
-  ctx: Ctx, doc: Doc, getPic: GetPic, fromX: number, width: number, k: number, slots = true, phase?: (l: PhotoLayer) => number,
+  ctx: Ctx, doc: Doc, getPic: GetPic, fromX: number, width: number, k: number, slots = true, phase?: (l: PhotoLayer) => number, over = false,
 ): void {
   const H = frameH(doc.ratio);
   ctx.save();
   ctx.setTransform(k, 0, 0, k, -fromX * k, 0);
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
-  ctx.fillStyle = doc.bg;
-  ctx.fillRect(fromX, 0, width, H);
+  if (!over) {
+    ctx.fillStyle = doc.bg;
+    ctx.fillRect(fromX, 0, width, H);
+  }
   const view = { l: fromX, r: fromX + width, t: 0, b: H };
   for (const l of doc.layers) {
     const b = layerBounds(l);

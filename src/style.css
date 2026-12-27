@@ -72,15 +72,17 @@ button:disabled { opacity: .32; cursor: default; }
 .wordmark { display: flex; align-items: center; gap: 13px; padding-bottom: 26px; font-size: 42px; line-height: 1; letter-spacing: -.02em; }
 .wordmark img { display: block; border-radius: 13px; }
 
-.cards { display: grid; gap: 26px; }
-.card { position: relative; }
-.card-open { display: block; width: 100%; text-align: left; }
-.card-open canvas, .card-blank { display: block; width: calc(100% + 20px); height: auto; margin-bottom: 9px; }
-.card-blank { aspect-ratio: 353 / 128; background: var(--board-2); }
+/* projekty: mřížka po třech od kraje ke kraji */
+.cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; margin-inline: -20px !important; max-width: none !important; }
+.card { position: relative; aspect-ratio: 1; }
+.card-open { display: block; width: 100%; height: 100%; }
+.card-pic { display: block; width: 100%; height: 100%; background: var(--board-2); }
+.card-pic canvas { display: block; width: 100%; height: 100%; object-fit: cover; }
 .card-open:active canvas { opacity: .8; }
-.card-name { display: block; font-weight: 700; font-size: 18px; padding-right: 48px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.card-meta { display: block; color: var(--ink-2); font-size: 15px; }
-.card-more { position: absolute; right: -8px; bottom: 0; }
+.card-more { position: absolute; right: 2px; top: 2px; color: #fff; }
+.card-more::before { content: ""; position: absolute; inset: 7px; border-radius: 50%; background: rgba(24, 12, 56, .58); }
+.card-more svg { position: relative; width: 18px; }
+.card-tag { position: absolute; left: 6px; bottom: 6px; display: flex; align-items: center; gap: 4px; min-width: 21px; height: 21px; padding: 0 6px; justify-content: center; border-radius: 4px; background: rgba(24, 12, 56, .66); color: #fff; font-size: 13px; font-weight: 700; }
 
 .empty { padding-top: 6px; }
 .empty canvas { display: block; width: calc(100% + 20px); height: auto; margin-bottom: 28px; }
@@ -143,19 +145,22 @@ input[type="range"]::-moz-range-thumb { width: 20px; height: 20px; border-radius
 .format-box { height: 62px; display: grid; place-items: center; }
 .format-box i { display: block; background: var(--paper); box-shadow: 0 0 0 1.5px var(--ink); }
 /* nový projekt: karty ve skutečném poměru stran */
-.starts { display: flex; gap: 12px; align-items: flex-start; }
+.starts { display: flex; gap: 10px; align-items: flex-start; }
 .start { flex: 0 1 auto; display: grid; justify-items: center; gap: 1px; min-width: 0; }
-.start-art { position: relative; display: grid; place-items: center; height: min(196px, 47vw); overflow: hidden; border-radius: var(--r); background: #fff; margin-bottom: 9px; box-shadow: 0 0 0 1.5px var(--line); }
+.start-art { position: relative; display: grid; place-items: center; height: min(150px, 37vw); overflow: hidden; border-radius: var(--r); background: #fff; margin-bottom: 9px; box-shadow: 0 0 0 1.5px var(--line); }
 .start-art canvas { width: 100% !important; height: 100% !important; display: block; }
 .start:active .start-art { box-shadow: 0 0 0 3px var(--accent); }
-.start strong { font-size: 18px; }
-.start > span:last-child { font-size: 14px; color: var(--ink-2); text-align: center; line-height: 1.25; }
+.start strong { font-size: 16px; }
+.start > span:last-child { font-size: 13px; color: var(--ink-2); text-align: center; line-height: 1.25; }
 /* příspěvek: hlavička s profilovkou a tečky carouselu, Story: dílky nahoře */
 .start-top { position: absolute; left: 9px; top: 9px; width: 54px; height: 16px; border-radius: 8px; background: radial-gradient(circle at 8px 8px, var(--accent) 6px, transparent 6.500px), linear-gradient(#fff, #fff) 20px 5px / 28px 6px no-repeat; background-color: rgba(24, 12, 56, .55); }
 .start-bottom { position: absolute; left: 0; right: 0; bottom: 9px; height: 5px; background: radial-gradient(circle at 5.500px 2.500px, #fff 2.300px, transparent 2.800px) 0 0 / 11px 5px repeat-x; width: 55px; margin: auto; }
 .start-story .start-top { right: 8px; left: 8px; width: auto; height: 3px; border-radius: 0; background: repeating-linear-gradient(90deg, #fff 0 calc(33.3% - 3px), transparent calc(33.3% - 3px) 33.3%); }
 .start-story .start-bottom { display: none; }
-.start-other { flex: 1 1 74px; }
+.start-reel .start-top { left: 50%; top: 50%; width: 34px; height: 34px; transform: translate(-50%, -50%); border-radius: 50%; background: #fff; clip-path: none; }
+.start-reel .start-top::after { content: ""; position: absolute; left: 13px; top: 10px; border: 7px solid transparent; border-left: 11px solid var(--accent); border-right: 0; }
+.start-reel .start-bottom { left: auto; right: 8px; bottom: 14px; margin: 0; width: 7px; height: 51px; background: radial-gradient(circle at 3.500px 3.500px, #fff 3px, transparent 3.500px) 0 0 / 7px 15px repeat-y; }
+.start-other { flex: 1 1 60px; }
 .start-other .start-art { width: 100%; background: none; box-shadow: none; border: 2px dashed var(--line); color: var(--ink-2); }
 
 /* přehled rozvržení */
@@ -192,7 +197,8 @@ input[type="range"]::-moz-range-thumb { width: 20px; height: 20px; border-radius
 .topbar-pair { display: flex; }
 .topbar-gap { flex: 1; }
 .topbar .btn { min-height: 40px; margin-left: 6px; }
-.stage { flex: 1; min-height: 0; width: 100%; display: block; touch-action: none; }
+.stage-wrap { flex: 1; min-height: 0; position: relative; overflow: hidden; }
+.stage { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
 .tray { height: 72px; flex: none; display: flex; align-items: stretch; }
 .tray.tall { height: 124px; }
 .tray.extra { height: 166px; }
@@ -256,12 +262,16 @@ input[type="range"]::-moz-range-thumb { width: 20px; height: 20px; border-radius
 .size-label { font-weight: 600; font-size: 15px; }
 .size-num { min-width: 4ch; white-space: nowrap; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
 
-/* ---------- psaní textu ---------- */
-.writer { position: fixed; inset: 0; width: 100%; height: 100%; background: #1d0f42; color: #fff; padding: var(--safe-t) var(--safe-r) 0 var(--safe-l); overflow: hidden; }
-.writer::backdrop { background: #1d0f42; }
-.writer header { display: flex; justify-content: space-between; padding: 8px 10px; }
-.write { display: block; width: 100%; height: 34vh; padding: 14px 20px; background: none; border: 0; outline: 0; resize: none; color: #fff; text-align: center; -webkit-user-select: text; user-select: text; }
-.write::placeholder { color: rgba(255, 255, 255, .5); }
+/* ---------- psaní na plátně ---------- */
+/* písmena kreslí plátno, pole nad ním má jen kurzor a výběr */
+.write { position: absolute; margin: 0; padding: 0; border: 0; outline: 0; resize: none; overflow: hidden; background: none; color: transparent; -webkit-text-fill-color: transparent; -webkit-user-select: text; user-select: text; border-radius: 0; }
+.write::selection { background: rgba(124, 84, 240, .4); }
+.write-bar { position: absolute; left: 0; right: 0; top: var(--safe-t); height: 56px; padding: 6px 10px; display: flex; align-items: center; justify-content: space-between; background: var(--board); z-index: 2; }
+.write-bar span { color: var(--ink-2); font-size: 15px; }
+.write-bar .btn { min-height: 42px; }
+.write-bar .btn:first-child { background: var(--paper); }
+.editor { position: relative; }
+.editor.writing > .tray, .editor.writing > .toolbar { display: none; }
 
 /* ---------- náhled ---------- */
 .pv { position: fixed; inset: 0; width: 100%; height: 100%; background: #130a2b; color: #fff; }
@@ -271,9 +281,14 @@ input[type="range"]::-moz-range-thumb { width: 20px; height: 20px; border-radius
 .pv-count { font-weight: 700; font-variant-numeric: tabular-nums; }
 .pv-track {
   display: flex; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior: contain;
-  width: min(100vw, calc((100dvh - var(--safe-t) - var(--safe-b) - 130px) * var(--ar))); aspect-ratio: var(--ar); margin: auto 0; touch-action: pan-x; outline: 0;
+  width: min(100vw, calc((100dvh - var(--safe-t) - var(--safe-b) - var(--pv-ui, 130px)) * var(--ar))); aspect-ratio: var(--ar); touch-action: pan-x; outline: 0;
 }
 .pv-track canvas { flex: 0 0 100%; width: 100%; height: 100%; scroll-snap-align: start; scroll-snap-stop: always; }
+.pv-view { position: relative; margin: auto 0; }
+.pv-chrome { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.pv-warn { min-height: 21px; padding: 6px 16px 0; font-size: 14px; font-weight: 600; color: #ffc23d; text-align: center; }
+.pv .segmented { background: rgba(255, 255, 255, .12); width: min(360px, calc(100vw - 32px)); margin: 6px 0 2px; }
+.pv .segmented button[aria-pressed="true"] { background: #fff; color: var(--ink); }
 .pv-dots { display: flex; gap: 6px; height: 24px; align-items: center; }
 .pv-dots i { width: 6px; height: 6px; border-radius: 50%; background: rgba(255, 255, 255, .35); }
 .pv-dots i.on { background: #fff; }
@@ -296,11 +311,15 @@ progress::-moz-progress-bar { background: var(--accent); }
 .thumbs { display: flex; overflow-x: auto; margin: 0 -20px; padding: 0 20px 4px; touch-action: pan-x; }
 .thumbs li { flex: none; margin-right: 3px; text-align: center; }
 .thumbs img, .thumbs video { display: block; height: 168px; width: auto; -webkit-touch-callout: default; -webkit-user-select: auto; user-select: auto; }
+.thumbs-one { justify-content: center; }
+.thumbs-one video { height: min(320px, 44vh); }
 .thumbs span { font-size: 14px; font-weight: 700; color: var(--ink-2); }
 
 /* ---------- zprávy ---------- */
 #toasts { position: fixed; left: 0; right: 0; bottom: calc(var(--safe-b) + 150px); display: grid; justify-items: center; gap: 8px; pointer-events: none; z-index: 10; padding: 0 16px; }
 .sheet #toasts, .home ~ #toasts { bottom: calc(var(--safe-b) + 90px); }
+.spin { flex: none; width: 17px; height: 17px; border-radius: 50%; border: 2.5px solid rgba(255, 255, 255, .3); border-top-color: #fff; animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
 .toast { pointer-events: auto; display: flex; align-items: center; gap: 14px; background: var(--ink); color: #fff; padding: 11px 16px; border-radius: var(--r); font-weight: 600; font-size: 15px; max-width: 420px; }
 .toast button { font-weight: 700; color: #ffc23d; min-height: 28px; padding: 0 4px; margin: -4px; }
 

@@ -1,19 +1,21 @@
 import { drawRow, fitRow, strip } from '../strip';
 import { ACCENT, INK, veil } from '../theme';
 import { cleanAdjust } from '../adjust';
-import { dropPreviews, importMedia, layerPic, loadPreviews, PhotoError, toBlob } from '../assets';
+import { dropPreviews, importMedia, layerPic, loadPreviews, lostVideos, PhotoError, watchSaving } from '../assets';
 import { EditorState } from '../editor-state';
-import { cssFont, FONTS, loadFonts } from '../fonts';
+import { loadFonts } from '../fonts';
 import { frameOf, framePhotos, gridAt, layoutFrame, release } from '../grid';
 import {
-  clampCrop, frameH, FRAME_W, moveLayer, newPhoto, newText, plural, putPhoto, stripW, type Adjust, type Align, type Layer, type PhotoLayer, type TextLayer,
+  clampCrop, frameH, FRAME_W, moveLayer, newPhoto, newText, plural, putPhoto, stripW, type Adjust, type Align, type Doc, type FontId, type Layer, type PhotoLayer, type TextLayer,
 } from '../model';
-import { duplicateLayer, normalize, panorama, removeLayer, setRatio } from '../ops';
-import { dropPlayers } from '../players';
+import { duplicateLayer, fontsOf, normalize, panorama, removeLayer, setRatio } from '../ops';
+import { hold, onLight, prepare, rest, stopAll } from '../light';
+import { dropPlayers, refresh } from '../players';
 import { drawLayer, layerBounds, sizeOf } from '../render';
 import { newShape, SHAPES } from '../shapes';
 import { Stage } from '../stage';
 import { assetsOf, getProject, putProject, type ProjectRec } from '../store';
+import { coverOf } from '../cover';
 import { arrangeSheet, itemsLabel } from './arrange-sheet';
 import { h, icon, iconButton, segmented, sheet, toast } from './dom';
 import { exportSheet } from './export-sheet';
@@ -24,18 +26,19 @@ import { pageMenu } from './page-menu';
 import { adjustTray, cropTray, effectsTray, layoutTray, positionTray, styleTray, videoTray } from './photo-trays';
 import { pickPhotos } from './platform';
 import { openPreview } from './preview';
-import { editText } from './text-editor';
+import { fontTray, textStyleTray } from './text-trays';
 import { colorRow, type Tray } from './tray';
+import { writeOnCanvas, type Writing } from './write';
 
-type PanelId = 'bg' | 'color' | 'font' | 'size' | 'layout' | 'shapes' | 'adjust' | 'effects' | 'video' | 'style' | 'position' | 'crop';
+type PanelId = 'bg' | 'color' | 'font' | 'size' | 'textstyle' | 'layout' | 'shapes' | 'adjust' | 'effects' | 'video' | 'style' | 'position' | 'crop';
 
 export async function renderEditor(root: HTMLElement, id: string, goHome: () => void): Promise<void> {
   const found = await getProject(id);
   if (!found) { goHome(); return; }
   const rec: ProjectRec = { ...found, doc: normalize(found.doc) };
-  await loadFonts();
-  const missing = await loadPreviews(assetsOf(rec));
-  if (missing) toast(`${plural(missing, 'fotka chybí', 'fotky chybí', 'fotek chybí')} v úložišti telefonu. Přidej je znovu.`, { ms: 6000 });
+  await loadFonts(fontsOf(rec.doc));
+  const missing = await loadPreviews(assetsOf(rec)) + await lostVideos(rec.doc.layers);
+  if (missing) toast(`${plural(missing, 'soubor chybí', 'soubory chybí', 'souborů chybí')} v úložišti telefonu. Přidej je znovu.`, { ms: 6000 });
 
   const ed = new EditorState(rec.doc);
   let panel: PanelId | null = null;
@@ -49,26 +52,26 @@ export async function renderEditor(root: HTMLElement, id: string, goHome: () => 
   const redo = iconButton('redo', 'Znovu', () => ed.redo());
   const leave = async () => { await flush(); cleanup(); goHome(); };
   const quiet = () => { ed.select(null); panel = null; update(); };
-  root.replaceChildren(h('div', { class: 'editor' },
+  const host = h('div', { class: 'stage-wrap' }, canvas);
+  const shell = h('div', { class: 'editor' },
     h('header', { class: 'topbar' },
       iconButton('back', 'Zpět na přehled', () => void leave()),
       h('span', { class: 'topbar-pair' }, undo, redo),
       h('span', { class: 'topbar-gap' }),
-      iconButton('play', 'Náhled', () => { quiet(); openPreview(ed.doc, stage.frame, (i) => stage.showFrame(i)); }),
-      h('button', { type: 'button', class: 'btn btn-main', onclick: () => { quiet(); exportSheet(ed.doc, rec.name); } }, 'Export')),
-    canvas, tray, bar));
+      iconButton('play', 'Náhled', () => { quiet(); rest(true); openPreview(ed.doc, stage.frame, (i) => { rest(false); stage.showFrame(i); }); }),
+      h('button', { type: 'button', class: 'btn btn-main', onclick: () => { quiet(); exportSheet(ed.doc, rec.name, (reel) => { ed.apply({ ...ed.doc, reel }); }, hold); } }, 'Export')),
+    host, tray, bar);
+  root.replaceChildren(shell);
 
   // ---------- ukládání ----------
-  let timer = 0, savedDoc = rec.doc, thumbDoc = rec.thumb && rec.thumbAt === rec.updated ? rec.doc : null;
+  let timer = 0, savedDoc = rec.doc, thumbDoc = rec.cover && rec.coverAt === rec.updated ? rec.doc : null;
   const write = async (withThumb: boolean) => {
     const doc = ed.doc;
     if (doc !== savedDoc) { rec.doc = doc; rec.updated = Date.now(); }
     else if (!withThumb || thumbDoc === doc) return;
     if (withThumb && thumbDoc !== doc) {
-      const c = strip(doc, 220, layerPic);
-      rec.thumb = await (await toBlob(c, 'image/jpeg', 0.8)).arrayBuffer();
-      c.width = 0;
-      rec.thumbAt = rec.updated;
+      rec.cover = await coverOf(doc);
+      rec.coverAt = rec.updated;
       thumbDoc = doc;
     }
     try {
@@ -96,7 +99,7 @@ export async function renderEditor(root: HTMLElement, id: string, goHome: () => 
       }
       ed.select(l.id);
       if (l.type === 'photo' && !l.asset) addPhotos(l.id);
-      else if (again && l.type === 'text') changeText(l);
+      else if (again && l.type === 'text') writeText(l.id, ed.doc, false);
       else if (again && l.type === 'photo') startCrop();
     },
     onPage: (i) => {
@@ -104,18 +107,25 @@ export async function renderEditor(root: HTMLElement, id: string, goHome: () => 
       stage.showFrame(i);
       pageMenu(ed, i, (to) => stage.showFrame(to), () => openLayouts(i));
     },
+    onWriteEnd: () => writing?.finish(),
     onAddPage: () => { quiet(); addPage(ed, ed.doc.frames, (i) => stage.showFrame(i)); },
   });
   if (import.meta.env.DEV) Object.assign(window, { ed, stage });
 
   // ---------- fotky ----------
+  /** Hláška běží od otevření galerie: iPhone delší video po výběru nejdřív převádí a stránka o tom neví. */
+  function waiting(): () => void {
+    const note = toast('Čekám na galerii', { ms: 0, busy: true });
+    const slow = window.setTimeout(() => note.set('iPhone připravuje video. Příště to zrychlíš: v\u00a0galerii dole ••• a\u00a0formát Aktuální.'), 6000);
+    return () => { clearTimeout(slow); note.close(); };
+  }
   function addPhotos(slot?: string): void {
     const frame = stage.frame;
-    pickPhotos(true, (files) => void place(files, frame, slot));
+    pickPhotos(true, (files) => void place(files, frame, slot), waiting());
   }
 
   async function load(files: File[]): Promise<PhotoLayer[]> {
-    const note = toast('Načítám', { ms: 0 }), out: PhotoLayer[] = [], bad: unknown[] = [];
+    const note = toast('Načítám', { ms: 0, busy: true }), out: PhotoLayer[] = [], bad: unknown[] = [];
     for (const [i, f] of files.entries()) {
       if (files.length > 1) note.set(`Načítám ${i + 1} z ${files.length}`);
       try {
@@ -176,26 +186,24 @@ export async function renderEditor(root: HTMLElement, id: string, goHome: () => 
       if (!p) return;
       ed.patch(l.id, (x) => clampCrop(putPhoto(x as PhotoLayer, p)));
       ed.commit();
-    });
+    }, waiting());
   }
   const startCrop = () => { ed.setCrop(true); panel = 'crop'; update(); };
 
   // ---------- text ----------
+  let writing: Writing | null = null;
+  let lastFont: FontId = 'grotesk';
   function addText(): void {
-    editText('', 'grotesk', (t) => {
-      if (!t) return;
-      const l = newText(ed.doc, t, (stage.frame + 0.5) * FRAME_W);
-      if (framePhotos(ed.doc, stage.frame).length) l.color = '#FFFFFF';
-      ed.apply({ ...ed.doc, layers: [...ed.doc.layers, l] });
-      ed.select(l.id);
-    });
+    panel = null;
+    const before = ed.doc, l = { ...newText(ed.doc, '', (stage.frame + 0.5) * FRAME_W), font: lastFont };
+    if (framePhotos(ed.doc, stage.frame).length) l.color = '#FFFFFF';
+    ed.live({ ...ed.doc, layers: [...ed.doc.layers, l] });
+    ed.select(l.id);
+    writeText(l.id, before, true);
   }
-  function changeText(l: TextLayer): void {
-    editText(l.text, l.font, (t) => {
-      if (!t) { ed.apply(removeLayer(ed.doc, l.id)); ed.select(null); return; }
-      ed.patch(l.id, (x) => reflow(x as TextLayer, { text: t }));
-      ed.commit();
-    });
+  function writeText(id: string, before: Doc, fresh: boolean): void {
+    const frame = stage.frame;
+    writing = writeOnCanvas({ ed, stage, host, shell, id, before, fresh, reflow, onEnd: () => { writing = null; update(); mini.resize(); stage.scrollTo((frame + 0.5) * FRAME_W); } });
   }
   /** Po změně obsahu nebo písma drž text za hranu, ke které je zarovnaný. */
   function reflow(l: TextLayer, change: Partial<TextLayer>): TextLayer {
@@ -237,6 +245,7 @@ export async function renderEditor(root: HTMLElement, id: string, goHome: () => 
         tab('fill', 'Pozadí', 'bg'),
         { icon: 'layers', label: 'Vrstvy', run: layersSheet, off: !ed.doc.layers.length },
         { icon: 'format', label: 'Formát', run: formatSheet },
+        ...(ed.doc.ratio === '9:16' ? [{ icon: 'zones' as const, label: 'Ovládání', on: !!stage.chrome, run: () => { stage.chrome = stage.chrome ? null : ed.doc.kind === 'reel' ? 'reel' : 'story'; update(); } }] : []),
       ];
     }
     const order: Tool[] = [
@@ -264,8 +273,8 @@ export async function renderEditor(root: HTMLElement, id: string, goHome: () => 
     }
     if (l.type === 'text') {
       return [
-        { icon: 'edit', label: 'Upravit', run: () => changeText(l) },
-        tab('font', 'Písmo', 'font'), tab('color', 'Barva', 'color'), tab('size', 'Velikost', 'size'), ...order, ...end,
+        { icon: 'edit', label: 'Psát', run: () => writeText(l.id, ed.doc, false) },
+        tab('font', 'Písmo', 'font'), tab('color', 'Barva', 'color'), tab('style', 'Podklad', 'textstyle'), tab('size', 'Velikost', 'size'), ...order, ...end,
       ];
     }
     return [tab('color', 'Barva', 'color'), ...order, ...end];
@@ -275,7 +284,7 @@ export async function renderEditor(root: HTMLElement, id: string, goHome: () => 
   const fits = (p: PanelId, l: Layer | null): boolean => {
     if (!l) return ['bg', 'layout', 'shapes'].includes(p);
     if (l.type === 'photo') return !!l.asset && (['adjust', 'effects', 'style'].includes(p) || (p === 'video' && !!l.video) || (p === 'position' && !l.grid) || (p === 'crop' && ed.crop));
-    return p === 'color' || (l.type === 'text' && ['font', 'size'].includes(p));
+    return p === 'color' || (l.type === 'text' && ['font', 'size', 'textstyle'].includes(p));
   };
 
   let barFor: string | null | undefined;
@@ -358,15 +367,10 @@ export async function renderEditor(root: HTMLElement, id: string, goHome: () => 
       case 'color':
         return colorRow(() => (ed.layer as TextLayer | null)?.color ?? '#000000',
           (c) => ed.patch(l!.id, (x) => (x.type === 'photo' ? x : { ...x, color: c })), commit);
-      case 'font': {
-        const btns = FONTS.map((f) => h('button', {
-          type: 'button', class: 'font-chip', style: `font:${cssFont(f, 21)}`,
-          onclick: () => { ed.patch(l!.id, (x) => reflow(x as TextLayer, { font: f.id })); ed.commit(); },
-        }, f.label));
-        const row = h('div', { class: 'panel-row' }, ...btns);
-        requestAnimationFrame(() => row.querySelector('[aria-pressed="true"]')?.scrollIntoView({ inline: 'center', block: 'nearest' }));
-        return { el: row, sync: () => FONTS.forEach((f, i) => btns[i].setAttribute('aria-pressed', String((ed.layer as TextLayer | null)?.font === f.id))) };
-      }
+      case 'font':
+        return fontTray(() => ed.layer as TextLayer, (font) => { lastFont = font; ed.patch(l!.id, (x) => reflow(x as TextLayer, { font })); ed.commit(); }, memo('font'));
+      case 'textstyle':
+        return textStyleTray(() => ed.layer as TextLayer, (ch) => ed.patch(l!.id, (x) => ({ ...(x as TextLayer), ...ch })), commit, memo('textstyle'));
       case 'size': return sizeRow(l as TextLayer);
       case 'adjust':
       case 'effects': {
@@ -509,14 +513,23 @@ export async function renderEditor(root: HTMLElement, id: string, goHome: () => 
   })();
 
   // ---------- propojení ----------
+  // velké video se ukládá na pozadí; dokud to běží, nesmí se appka zavřít
+  let saveNote: ReturnType<typeof toast> | null = null, saveTimer = 0;
+  onLight((id, ready) => { if (ready) refresh(id); stage.redraw(); });
+  prepare(ed.doc.layers);
+  const offSaving = watchSaving((count, failed) => {
+    clearTimeout(saveTimer);
+    if (!count) { saveNote?.close(); saveNote = null; } else if (!saveNote) saveTimer = window.setTimeout(() => { saveNote = toast('Ukládám video, nech appku otevřenou', { ms: 0, busy: true }); }, 1200);
+    if (failed) toast('Video se nevešlo do úložiště telefonu. Po zavření appky v\u00a0projektu nebude.', { ms: 9000 });
+  });
   const off = ed.on((c) => {
     mini.soon();
     if (c === 'live') { open?.sync(); return; }
-    if (c === 'commit') later();
+    if (c === 'commit') { later(); prepare(ed.doc.layers); }
     update();
   });
   const onKey = (e: KeyboardEvent) => {
-    if (document.querySelector('dialog[open]') || (e.target as HTMLElement).tagName === 'INPUT') return;
+    if (writing || document.querySelector('dialog[open]') || (e.target as HTMLElement).tagName === 'INPUT') return;
     const cmd = e.metaKey || e.ctrlKey;
     if (cmd && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) ed.redo(); else ed.undo(); }
     else if (cmd && e.key.toLowerCase() === 'y') { e.preventDefault(); ed.redo(); }
@@ -530,11 +543,15 @@ export async function renderEditor(root: HTMLElement, id: string, goHome: () => 
 
   function cleanup(): void {
     off();
+    offSaving();
+    clearTimeout(saveTimer);
+    saveNote?.close();
     clearTimeout(timer);
     stage.destroy();
     document.removeEventListener('visibilitychange', onHide);
     document.removeEventListener('keydown', onKey);
     window.removeEventListener('resize', onResize);
+    stopAll();
     dropPlayers();
     dropPreviews();
   }

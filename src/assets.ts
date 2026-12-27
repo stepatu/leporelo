@@ -24,6 +24,9 @@ export class PhotoError extends Error {
   }
 }
 
+/** Chyba, jejíž text je rovnou určený člověku. */
+export class Notice extends Error {}
+
 const loadImage = (src: string): Promise<HTMLImageElement> =>
   new Promise((ok, fail) => {
     const img = new Image();
@@ -107,11 +110,12 @@ export function toBlob(c: HTMLCanvasElement, type: string, q?: number): Promise<
     c.toBlob((b) => (b ? ok(b) : fail(new Error('Obrázek se nepodařilo vytvořit'))), type, q));
 }
 
-export function makeCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
+/** `solid` = bez průhlednosti, rychlejší předání kodéru videa. */
+export function makeCanvas(w: number, h: number, solid = false): [HTMLCanvasElement, CanvasRenderingContext2D] {
   const c = document.createElement('canvas');
   c.width = w;
   c.height = h;
-  const ctx = c.getContext('2d');
+  const ctx = c.getContext('2d', solid ? { alpha: false } : undefined);
   if (!ctx) throw new Error('Telefonu došla paměť na obrázky. Zavři ostatní appky a zkus to znovu.');
   return [c, ctx];
 }
@@ -157,6 +161,24 @@ export async function importMedia(file: File): Promise<Imported> {
   return mime.startsWith('video/') ? importVideo(file) : importPhoto(file);
 }
 
+/** Čerstvě vybraná videa, než se dopíšou na disk; pracovat se s nimi dá hned. */
+const fresh = new Map<string, Blob>();
+export const videoBlob = async (id: string): Promise<Blob | undefined> => fresh.get(id) ?? (await getAsset(id))?.video;
+
+let onSaving: ((count: number, failed: boolean) => void) | null = null;
+export function watchSaving(fn: (count: number, failed: boolean) => void): () => void {
+  onSaving = fn;
+  fn(fresh.size, false);
+  return () => { if (onSaving === fn) onSaving = null; };
+}
+
+export async function lostVideos(layers: { type: string }[]): Promise<number> {
+  const ids = new Set(layers.flatMap((l) => { const p = l as PhotoLayer; return p.type === 'photo' && p.video && p.asset ? [p.asset] : []; }));
+  let n = 0;
+  for (const id of ids) if (!(await videoBlob(id))) n++;
+  return n;
+}
+
 async function importVideo(file: File): Promise<Imported> {
   const { probe } = await import('./video');
   const v = await probe(file).catch((e: unknown) => {
@@ -164,16 +186,19 @@ async function importVideo(file: File): Promise<Imported> {
   });
   const src: Source = { pic: v.poster, w: v.poster.width, h: v.poster.height, free: () => freeCanvas(v.poster) };
   try {
-    const full = await resized(src, FULL_AREA, 'image/jpeg', 0.9), prev = await resized(src, PREVIEW_AREA, 'image/jpeg', 0.84);
+    const prev = await resized(src, PREVIEW_AREA, 'image/jpeg', 0.84), bytes = await prev.blob.arrayBuffer();
     const rec: AssetRec = {
-      id: uid(), w: v.w, h: v.h, created: Date.now(), type: 'image/jpeg', full: await full.blob.arrayBuffer(),
-      prevType: 'image/jpeg', prev: await prev.blob.arrayBuffer(),
+      id: uid(), w: v.w, h: v.h, created: Date.now(), type: 'image/jpeg', full: bytes, prevType: 'image/jpeg', prev: bytes,
     };
-    try { await putVideo(rec, file); } catch (e) {
+    try { await putAsset(rec); } catch (e) {
       if (e instanceof DOMException && e.name === 'QuotaExceededError') throw e;
       throw new PhotoError('uložení', e instanceof Error ? `${e.name} ${e.message}` : 'databáze');
     }
     await keepUrl(rec.id, prev.blob);
+    // stovky megabajtů se zapisují na pozadí, na to se nečeká
+    fresh.set(rec.id, file);
+    onSaving?.(fresh.size, false);
+    void putVideo(rec.id, file).then(() => { fresh.delete(rec.id); onSaving?.(fresh.size, false); }, (e: unknown) => { console.warn(e); onSaving?.(0, true); });
     return { id: rec.id, w: v.w, h: v.h, video: { dur: v.dur, in: 0, out: Math.min(v.dur, MAX_CLIP), audio: v.audio, mute: false } };
   } finally { src.free(); }
 }

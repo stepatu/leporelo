@@ -1,7 +1,8 @@
 /** Živé přehrávání videí v editoru a náhledu. Kreslí se do stejného plátna jako fotky. */
 import { applyLook, lookKey, needsPixels } from './adjust';
-import { fitArea, layerPic } from './assets';
+import { fitArea, layerPic, videoBlob } from './assets';
 import { develop, type Dev } from './develop';
+import { Tinter } from './gpu';
 import type { PhotoLayer } from './model';
 import { getAsset } from './store';
 
@@ -11,6 +12,10 @@ interface Player {
   layer: PhotoLayer;
   want: boolean;
   tuned?: Dev & { at: number; key: string; soft: boolean };
+  gpu?: Tinter | null;
+  flat?: { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D };
+  at?: number;
+  retried?: boolean;
 }
 
 /** Víc současně běžících videí starší iPhony nezvládají; ostatní ukazují náhled. */
@@ -19,11 +24,23 @@ const players = new Map<string, Player>();
 const urls = new Map<string, string>();
 let box: HTMLElement | null = null;
 let onFrame: () => void = () => undefined;
+let asked = 0, painted = 0;
+/** Víc videí dohromady hlásí i sto obrázků za sekundu; kreslí se nejvýš třicetkrát. */
+function tick(): void {
+  asked ||= requestAnimationFrame((t) => {
+    asked = 0;
+    if (t - painted < 30) { tick(); return; }
+    painted = t;
+    onFrame();
+  });
+}
 let claimed = false;
 let sound = false;
 
 /** Náhled si přehrávání vezme pro sebe, aby mu ho editor pod ním nezastavoval. */
 export const claim = (on: boolean): void => { claimed = on; if (!on) { sound = false; for (const p of players.values()) p.el.muted = true; } };
+
+const blank = () => { const canvas = document.createElement('canvas'); return { canvas, ctx: canvas.getContext('2d', { alpha: false })! }; };
 
 async function make(l: PhotoLayer): Promise<void> {
   const asset = l.asset!;
@@ -38,21 +55,35 @@ async function make(l: PhotoLayer): Promise<void> {
   const p: Player = { el, asset, layer: l, want: false };
   players.set(l.id, p);
   box.append(el);
-  if (!urls.has(asset)) {
-    const blob = (await getAsset(asset))?.video;
-    if (!blob) return;
-    if (!urls.has(asset)) urls.set(asset, URL.createObjectURL(blob));
-  }
-  el.src = urls.get(asset)!;
-  el.addEventListener('loadeddata', () => { el.currentTime = p.layer.video?.in ?? 0; onFrame(); }, { once: true });
   const next = () => {
     if (players.get(l.id) !== p) return;
     loop(p);
-    onFrame();
+    tick();
     if ('requestVideoFrameCallback' in el) el.requestVideoFrameCallback(next); else setTimeout(next, 33);
   };
   if ('requestVideoFrameCallback' in el) (el as HTMLVideoElement).requestVideoFrameCallback(next); else setTimeout(next, 33);
+  // odkaz na soubor z galerie může přestat platit; na disku už je v tu chvíli kopie
+  el.addEventListener('error', () => {
+    if (players.get(l.id) !== p || !el.src || p.retried) return;
+    p.retried = true;
+    urls.delete(asset);
+    void load(p, el.currentTime);
+  });
   el.addEventListener('ended', () => { loop(p); if (p.want) void start(p); });
+  await load(p, l.video?.in ?? 0);
+}
+
+/** Dá přehrávači soubor a pustí ho od daného času. */
+async function load(p: Player, from: number): Promise<void> {
+  if (!urls.has(p.asset)) {
+    const blob = (await getAsset(p.asset))?.light ?? await videoBlob(p.asset);
+    if (!blob) return;
+    if (!urls.has(p.asset)) urls.set(p.asset, URL.createObjectURL(blob));
+  }
+  if (![...players.values()].includes(p)) return;
+  p.el.addEventListener('loadeddata', () => { p.el.currentTime = from; onFrame(); }, { once: true });
+  p.el.src = urls.get(p.asset)!;
+  if (p.want) void start(p);
 }
 
 /** Drží přehrávání mezi začátkem a koncem střihu. */
@@ -60,6 +91,14 @@ function loop(p: Player): void {
   const v = p.layer.video;
   if (!v) return;
   if (p.el.ended || p.el.currentTime >= v.out - 0.04 || p.el.currentTime < v.in - 0.2) p.el.currentTime = v.in;
+}
+
+/** Video má novou pracovní kopii, přehrávání na ni přejde. */
+export function refresh(asset: string): void {
+  const u = urls.get(asset);
+  urls.delete(asset);
+  // stejný přehrávač, jen jiný soubor: zůstane mu čas i povolený zvuk
+  void Promise.all([...players.values()].filter((p) => p.asset === asset).map((p) => load(p, p.el.currentTime))).then(() => { if (u) URL.revokeObjectURL(u); });
 }
 
 let blocked = false;
@@ -90,7 +129,7 @@ export function sync(layers: PhotoLayer[], run: boolean, frame: () => void, owne
   for (const l of live) {
     let p = players.get(l.id);
     if (p && p.asset !== l.asset) { drop(l.id); p = undefined; }
-    if (!p) { void make(l).then(() => { const n = players.get(l.id); if (n?.want) void start(n); }); p = players.get(l.id)!; }
+    if (!p) { void make(l); p = players.get(l.id)!; }
     p.layer = l;
     p.want = true;
     p.el.muted = !(sound && l.video!.audio && !l.video!.mute);
@@ -127,7 +166,18 @@ export function livePic(l: PhotoLayer): CanvasImageSource | null {
     }
     return p.tuned.canvas;
   }
-  // úpravy barev se u živého obrazu počítají v menším rozlišení, export je plný
+  if (p.gpu === undefined) p.gpu = Tinter.create();
+  if (p.gpu) {
+    const s = fitArea(p.el.videoWidth, p.el.videoHeight, 700_000);
+    // HDR a otočené záznamy se na čip nemusí nahrát správně; jistější je běžné plátno mezi tím
+    p.flat ??= blank();
+    if (p.flat.canvas.width !== s.w || p.flat.canvas.height !== s.h) { p.flat.canvas.width = s.w; p.flat.canvas.height = s.h; }
+    if (p.at !== p.el.currentTime) { p.flat.ctx.drawImage(p.el, 0, 0, s.w, s.h); p.at = p.el.currentTime; }
+    const c = p.gpu.tint(p.flat.canvas, s.w, s.h, l, lookKey(l));
+    if (c) return c;
+    p.gpu = undefined;
+  }
+  // bez grafického čipu: úpravy barev se u živého obrazu počítají v menším rozlišení, export je plný
   const s = fitArea(p.el.videoWidth, p.el.videoHeight, 230_000), key = lookKey(l);
   if (!p.tuned || p.tuned.soft || p.tuned.canvas.width !== s.w || p.tuned.canvas.height !== s.h) {
     const canvas = document.createElement('canvas');
@@ -154,6 +204,8 @@ function drop(id: string): void {
   const p = players.get(id);
   if (!p) return;
   players.delete(id);
+  p.gpu?.close();
+  if (p.flat) p.flat.canvas.width = p.flat.canvas.height = 0;
   p.el.pause();
   p.el.removeAttribute('src');
   p.el.load();

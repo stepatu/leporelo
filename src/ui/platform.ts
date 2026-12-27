@@ -6,7 +6,7 @@ export const isStandalone = (): boolean =>
 
 /** Skrytý výběr souborů. Musí být ve stránce a otevírat se přímo z klepnutí. */
 let input: HTMLInputElement | null = null;
-export function pickPhotos(multiple: boolean, onFiles: (f: File[]) => void): void {
+export function pickPhotos(multiple: boolean, onFiles: (f: File[]) => void, done: () => void = () => undefined): void {
   input?.remove();
   const el = (input = document.createElement('input'));
   el.type = 'file';
@@ -17,7 +17,9 @@ export function pickPhotos(multiple: boolean, onFiles: (f: File[]) => void): voi
   el.className = 'visually-hidden';
   el.tabIndex = -1;
   el.setAttribute('aria-hidden', 'true');
+  el.addEventListener('cancel', done);
   el.addEventListener('change', () => {
+    done();
     const files = [...(el.files ?? [])];
     if (files.length) onFiles(files); // pole zůstává ve stránce, dokud se nevybírá znovu
   });

@@ -111,10 +111,14 @@ export function curves(a: Adjust, tone?: number[]): Curves {
   }) as Curves;
 }
 
+/** Připravené hodnoty pro výpočet; používá je procesor i grafický čip. */
+export function colorPlan(l: Look): { F: Curves | null; A: Curves | null; k: number; fs: number; as: number; mix?: number[] } {
+  const f = filterById(l.flt?.id), k = f ? l.flt!.k : 0, gain = (s = 0) => (s < 0 ? 1 + s : 1 + s * 1.1);
+  return { F: f && k > 0 ? curves(f.look, f.tone) : null, A: colored(l.adj) ? curves(l.adj!) : null, k, fs: gain(f?.look.sat), as: gain(l.adj?.sat), mix: f?.mix };
+}
+
 export function applyLook(src: Uint8ClampedArray, out: Uint8ClampedArray, l: Look): void {
-  const f = filterById(l.flt?.id), k = f ? l.flt!.k : 0, m = f?.mix;
-  const F = f && k > 0 ? curves(f.look, f.tone) : null, A = colored(l.adj) ? curves(l.adj!) : null;
-  const gain = (s = 0) => (s < 0 ? 1 + s : 1 + s * 1.1), fs = gain(f?.look.sat), as = gain(l.adj?.sat);
+  const { F, A, k, fs, as, mix: m } = colorPlan(l);
   for (let i = 0; i < src.length; i += 4) {
     let r: number = src[i], g: number = src[i + 1], b: number = src[i + 2];
     if (F) {

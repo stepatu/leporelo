@@ -15,13 +15,16 @@ export interface AssetRec {
   prev: ArrayBuffer;
   /** původní soubor videa; na rozdíl od fotek zůstává na disku a nečte se celý do paměti */
   video?: Blob;
+  /** pracovní kopie ve Full HD, nebo příznak, že ji video nepotřebuje */
+  light?: Blob;
+  easy?: boolean;
 }
 
 export interface ProjectRec extends Project {
-  /** celý pás jako malý JPEG pro úvodní obrazovku */
-  thumb?: ArrayBuffer;
+  /** první snímek jako čtvercový JPEG pro úvodní obrazovku */
+  cover?: ArrayBuffer;
   /** `updated` v okamžiku, kdy náhled vznikl; jinak je zastaralý */
-  thumbAt?: number;
+  coverAt?: number;
 }
 
 let dbp: Promise<IDBDatabase> | null = null;
@@ -77,20 +80,28 @@ export const listProjects = async (): Promise<ProjectRec[]> =>
 
 export const putAsset = (a: AssetRec) => run('assets', 'readwrite', (tx) => { tx.objectStore('assets').put(a); });
 export async function getAsset(id: string): Promise<AssetRec | undefined> {
-  const rec = await run<(Omit<AssetRec, 'video'> & { video?: Blob | ArrayBuffer }) | undefined>('assets', 'readonly', (tx) => tx.objectStore('assets').get(id));
+  const rec = await run<(Omit<AssetRec, 'video' | 'light'> & { video?: Blob | ArrayBuffer; light?: Blob | ArrayBuffer }) | undefined>('assets', 'readonly', (tx) => tx.objectStore('assets').get(id));
   if (!rec) return undefined;
-  const { video } = rec;
-  return { ...rec, video: video instanceof ArrayBuffer ? new Blob([video], { type: 'video/mp4' }) : video };
+  const file = (b: Blob | ArrayBuffer | undefined) => (b instanceof ArrayBuffer ? new Blob([b], { type: 'video/mp4' }) : b);
+  return { ...rec, video: file(rec.video), light: file(rec.light) };
 }
 
-/** Video jako soubor; kde to Safari nedovolí (třeba v anonymním panelu), uloží se jeho bajty. */
-export async function putVideo(a: AssetRec, file: Blob): Promise<void> {
-  try { await putAsset({ ...a, video: file }); } catch (e) {
+/** Doplní údaje k uloženému záznamu. Čte a zapisuje v jednom kroku, aby se souběžné zápisy nepřepsaly. */
+const extend = (id: string, extra: object): Promise<void> => run<void>('assets', 'readwrite', (tx) => {
+  const st = tx.objectStore('assets'), q = st.get(id);
+  q.onsuccess = () => { if (q.result) st.put({ ...q.result, ...extra }); };
+});
+
+/** Soubor jako takový; kde to Safari nedovolí (třeba v anonymním panelu), uloží se jeho bajty. */
+async function attach(id: string, key: 'video' | 'light', file: Blob): Promise<void> {
+  try { await extend(id, { [key]: file }); } catch (e) {
     if ((e instanceof DOMException && e.name === 'QuotaExceededError') || file.size > 400e6) throw e;
-    const video = await file.arrayBuffer();
-    await run('assets', 'readwrite', (tx) => { tx.objectStore('assets').put({ ...a, video }); });
+    await extend(id, { [key]: await file.arrayBuffer() });
   }
 }
+export const putVideo = (id: string, file: Blob): Promise<void> => attach(id, 'video', file);
+/** Pracovní kopie videa; `null` = není potřeba. */
+export const putLight = (id: string, light: Blob | null): Promise<void> => (light ? attach(id, 'light', light) : extend(id, { easy: true }));
 
 export function assetsOf(p: Project): string[] {
   return p.doc.layers.flatMap((l) => (l.type === 'photo' && l.asset ? [l.asset] : []));

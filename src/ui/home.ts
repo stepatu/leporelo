@@ -6,6 +6,8 @@ import { emptyDoc, frameH, framesLabel, FRAME_W, uid, type Doc, type Project, ty
 import { collectGarbage, deleteProject, listProjects, persist, putProject, type ProjectRec } from '../store';
 import { confirmSheet, h, icon, iconButton, sheet, toast } from './dom';
 import { formatPicker } from './format-picker';
+import { coverFromStore } from '../cover';
+import { normalize } from '../ops';
 import { layoutPic } from './layout-sheet';
 import { isIOS, isStandalone } from './platform';
 
@@ -40,7 +42,10 @@ export async function renderHome(root: HTMLElement, open: (id: string) => void):
     const kids: Node[] = [wordmark()];
     if (isIOS && !isStandalone()) kids.push(installHint());
     if (projects.length) {
-      list.replaceChildren(...(await Promise.all(projects.map((p) => card(p, open, refresh)))));
+      missing = [];
+      list.replaceChildren(...projects.map((p) => card(p, open, refresh)));
+      const todo = missing;
+      void (async () => { for (const job of todo) if (todo === missing) await job().catch(() => undefined); })();
       kids.push(list);
     } else kids.push(emptyState());
     scroller.replaceChildren(...kids);
@@ -83,25 +88,25 @@ function emptyState(): HTMLElement {
     h('p', null, 'Vyber fotky, appka je rozloží a\u00a0ty si je upravíš. Hotové snímky uložíš jako carousel na Instagram. Fotky zůstávají v\u00a0telefonu.'));
 }
 
-async function card(p: ProjectRec, open: (id: string) => void, refresh: () => Promise<void>): Promise<HTMLElement> {
-  const { doc } = p;
-  let pic: Node | null = null;
-  if (p.thumb) {
-    try {
-      const { img, free } = await decode(new Blob([p.thumb], { type: 'image/jpeg' }));
-      const c = panPic(img, img.naturalWidth, img.naturalHeight, doc.frames, heightRatio(doc.ratio), 353, 128);
-      c.setAttribute('aria-hidden', 'true');
-      free();
-      pic = c;
-    } catch { /* karta bude bez obrázku */ }
-  }
+/** Dlaždice v mřížce: čtverec z prvního snímku a nabídka v rohu. */
+function card(p: ProjectRec, open: (id: string) => void, refresh: () => Promise<void>): HTMLElement {
+  const pic = h('span', { class: 'card-pic' }), clips = p.doc.layers.some((l) => l.type === 'photo' && l.video);
+  const show = async (bytes: ArrayBuffer) => {
+    const { img, free } = await decode(new Blob([bytes], { type: 'image/jpeg' })), c = h('canvas', { width: img.naturalWidth, height: img.naturalHeight });
+    c.getContext('2d')!.drawImage(img, 0, 0);
+    c.setAttribute('aria-hidden', 'true');
+    free();
+    pic.replaceChildren(c);
+  };
+  if (p.cover) void show(p.cover).catch(() => undefined);
+  else missing.push(async () => { const cover = await coverFromStore(normalize(p.doc)); await putProject({ ...p, cover, coverAt: p.updated }); await show(cover); });
   return h('li', { class: 'card' },
-    h('button', { type: 'button', class: 'card-open', onclick: () => open(p.id) },
-      pic ?? h('span', { class: 'card-blank' }),
-      h('span', { class: 'card-name' }, p.name),
-      h('span', { class: 'card-meta' }, `${framesLabel(doc.frames)}, ${doc.ratio}, ${when(p.updated)}`)),
+    h('button', { type: 'button', class: 'card-open', aria: { label: `${p.name}, ${framesLabel(p.doc.frames)}, ${p.doc.ratio}, ${when(p.updated)}` }, onclick: () => open(p.id) },
+      pic, h('span', { class: 'card-tag', aria: { hidden: 'true' } }, clips && icon('video', 14), p.doc.kind === 'reel' ? 'Reel' : String(p.doc.frames))),
     iconButton('more', `Možnosti: ${p.name}`, () => projectMenu(p, refresh), 'card-more'));
 }
+/** Náhledy, které projektům z dřívějška chybí; doplňují se postupně, aby úvod nečekal. */
+let missing: (() => Promise<void>)[] = [];
 
 function projectMenu(p: ProjectRec, refresh: () => Promise<void>): void {
   const done = async (work: Promise<unknown>) => {
@@ -134,24 +139,22 @@ function projectMenu(p: ProjectRec, refresh: () => Promise<void>): void {
 
 function newProject(count: number, open: (id: string) => void): void {
   let busy = false;
-  const create = async (ratio: Ratio) => {
+  const create = async (ratio: Ratio, kind: NonNullable<Doc['kind']>) => {
     if (busy) return;
     busy = true;
-    const p: Project = { id: uid(), name: `Projekt ${count + 1}`, created: Date.now(), updated: Date.now(), doc: emptyDoc(ratio, 1) };
+    const p: Project = { id: uid(), name: `Projekt ${count + 1}`, created: Date.now(), updated: Date.now(), doc: { ...emptyDoc(ratio, 1), kind } };
     try { await putProject(p); } catch { busy = false; toast('Projekt se nepodařilo uložit. Zkontroluj volné místo v telefonu.'); return; }
     void persist();
     s.close();
     open(p.id);
   };
-  /** Karta ve skutečném poměru stran s náznakem příspěvku nebo Story. */
-  const card = (ratio: Ratio, title: string, src: string, story: boolean) =>
-    h('button', { type: 'button', class: `start${story ? ' start-story' : ''}`, onclick: () => void create(ratio) },
-      h('span', { class: 'start-art', style: `aspect-ratio:${FRAME_W}/${frameH(ratio)}` },
-        layoutPic(src, ratio, 150), h('i', { class: 'start-top' }), h('i', { class: 'start-bottom' })),
-      h('strong', null, title), h('span', null, ratio));
-  const other: HTMLElement = h('button', { type: 'button', class: 'start start-other', onclick: () => body.replaceChildren(formatPicker(null, (r) => void create(r))) },
-    h('span', { class: 'start-art' }, icon('format', 28)), h('strong', null, 'Jiné'), h('span', null, '4:5, 1:1, na\u00a0šířku'));
-  const body: HTMLElement = h('div', null, h('div', { class: 'starts' },
-    card('3:4', 'Příspěvek', 'r(1,1,c(1,1))', false), card('9:16', 'Story', 'r(2,1)', true), other));
+  /** Karta ve skutečném poměru stran s náznakem příspěvku, Story nebo Reelu. */
+  const kinds: [Ratio, NonNullable<Doc['kind']>, string, string][] = [['3:4', 'post', 'Příspěvek', 'r(1,1,c(1,1))'], ['9:16', 'story', 'Story', 'r(2,1)'], ['9:16', 'reel', 'Reel', '1']];
+  const cards = kinds.map(([ratio, kind, title, src]) => h('button', { type: 'button', class: `start start-${kind}`, onclick: () => void create(ratio, kind) },
+    h('span', { class: 'start-art', style: `aspect-ratio:${FRAME_W}/${frameH(ratio)}` }, layoutPic(src, ratio, 150), h('i', { class: 'start-top' }), h('i', { class: 'start-bottom' })),
+    h('strong', null, title), h('span', null, ratio)));
+  const other = h('button', { type: 'button', class: 'start start-other', onclick: () => body.replaceChildren(formatPicker(null, (r) => void create(r, 'post'))) },
+    h('span', { class: 'start-art' }, icon('format', 26)), h('strong', null, 'Jiné'), h('span', null, '4:5, 1:1, na\u00a0šířku'));
+  const body: HTMLElement = h('div', null, h('div', { class: 'starts' }, ...cards, other));
   const s = sheet('Nový projekt', [body]);
 }

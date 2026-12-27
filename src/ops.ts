@@ -1,14 +1,15 @@
 /** Operace nad celým dokumentem: vrstvy, formát, snímky. */
 import { upgradeLook } from './adjust';
+import type { FontId } from './model';
 import { boundsOf } from './geometry';
 import { frameOf, gridAt, layoutFrame, mapLeaves, shape, syncGrids } from './grid';
 import {
   clamp, clampCrop, frameH, FRAME_W, MAX_FRAMES, MIN_FRAMES, stripW, uid, type Doc, type Grid, type Layer, type PhotoLayer, type Ratio,
 } from './model';
 
-/** Projekty uložené starší verzí nemají mřížky a filtry mají zapsané v úpravách. */
+/** Projekty uložené starší verzí nemají mřížky a filtry mají zapsané v úpravách; písmo Mříž už není. */
 export const normalize = (doc: Doc): Doc =>
-  ({ ...doc, grids: doc.grids ?? [], layers: doc.layers.map((l) => (l.type === 'photo' ? upgradeLook(l) : l)) });
+  ({ ...doc, grids: doc.grids ?? [], layers: doc.layers.map((l) => (l.type === 'photo' ? upgradeLook(l) : l.type === 'text' && (l.font as string) === 'mriz' ? { ...l, font: 'elite' } : l)) });
 
 export const removeLayer = (doc: Doc, id: string): Doc =>
   syncGrids({ ...doc, layers: doc.layers.filter((l) => l.id !== id) });
@@ -127,3 +128,5 @@ export function panorama(doc: Doc, p: PhotoLayer, frame: number): Doc {
   const layer = clampCrop({ ...p, grid: undefined, w: span, h: H, x: frame * FRAME_W + span / 2, y: H / 2 });
   return { ...d, layers: [layer, ...d.layers] };
 }
+
+export const fontsOf = (doc: Doc): FontId[] => [...new Set(doc.layers.flatMap((l) => (l.type === 'text' ? [l.font] : [])))];

@@ -56,10 +56,13 @@ export async function video(browser, base, device, fixture, check, { keep } = {}
   // --- náhled ---
   await page.getByLabel('Náhled', { exact: true }).click();
   await page.waitForTimeout(500);
-  const p1 = (await page.locator('.pv-track').screenshot()).toString('base64');
+  const shots = new Set(), snap = async () => shots.add((await page.locator('.pv-track').screenshot()).toString('base64'));
+  await snap();
   await page.getByLabel('Zvuk', { exact: true }).click();
   await page.waitForTimeout(300);
-  ok('v náhledu běží a jde zapnout zvuk', p1 !== (await page.locator('.pv-track').screenshot()).toString('base64')
+  // ve vteřinové smyčce může jedna dvojice trefit stejný záběr
+  for (let i = 0; i < 3; i++) { await snap(); await page.waitForTimeout(130); }
+  ok('v náhledu běží a jde zapnout zvuk', shots.size >= 3
     && await page.evaluate(() => [...document.querySelectorAll('.players video')].some((e) => !e.muted && !e.paused)));
   await page.getByLabel('Zavřít náhled').click();
 
@@ -74,7 +77,8 @@ export async function video(browser, base, device, fixture, check, { keep } = {}
   await page.locator('.size-card').first().click();
   const t0 = Date.now();
   await page.locator('.btn', { hasText: 'Vytvořit' }).click();
-  await page.waitForSelector('.thumbs', { timeout: 40000 });
+  const state = await page.waitForFunction(() => document.querySelector('.thumbs, .export .btn-wide') && document.querySelector('dialog[open]').innerText, null, { timeout: 40000 }).then((h) => h.jsonValue(), async () => `nedoběhl: ${await page.locator('dialog[open]').innerText()}`);
+  if (!(await page.locator('.thumbs').count())) throw new Error(`export videa: ${state.replace(/\n+/g, ' / ')} ${errors.join(' | ')}`);
   const ms = Date.now() - t0;
   await page.locator('.btn', { hasText: 'Uložit do Fotek' }).click();
   const shared = await page.evaluate(() => window.shared);

@@ -1,9 +1,10 @@
 import { applyLook, needsPixels } from './adjust';
 import { blank, develop, type Dev } from './develop';
-import { freeCanvas, FullLoader, makeCanvas, toBlob } from './assets';
+import { freeCanvas, FullLoader, makeCanvas, Notice, PhotoError, toBlob } from './assets';
 import { loadFonts } from './fonts';
-import { frameH, FRAME_W, slug, type Doc, type Layer, type PhotoLayer } from './model';
-import { drawContent, drawLayer, frameLayers, layerBounds, type Flat } from './render';
+import { frameH, FRAME_W, MAX_CLIP, slug, type Cut, type Doc, type Layer, type PhotoLayer } from './model';
+import { fontsOf } from './ops';
+import { drawContent, drawLayer, frameLayers, layerBounds, type Flat, type Pic } from './render';
 
 export const JPEG_QUALITY = 0.92;
 
@@ -40,9 +41,10 @@ export async function paintLayer(ctx: CanvasRenderingContext2D, l: Layer, i: num
 }
 
 /** Nakreslí vrstvu s rozmazáním a barvami v rozlišení exportu; `phase` hýbe zrnem videa. */
-export function paint(ctx: CanvasRenderingContext2D, l: Layer, pic: CanvasImageSource | null, i: number, o: Out, pool: Pool, phase = 0): void {
+export function paint(ctx: CanvasRenderingContext2D, l: Layer, pic: Pic, i: number, o: Out, pool: Pool, phase = 0): void {
   let flat: Flat | undefined;
-  if (l.type === 'photo' && pic) {
+  // obrázky videa přicházejí už s hotovými barvami
+  if (l.type === 'photo' && pic && !phase && !('draw' in pic)) {
     if (l.adj?.blur) pic = pool.put(l.id, develop(pic, l.iw, l.ih, l, pool.get(l.id))).canvas;
     else if (needsPixels(l)) flat = tune(l, pic, i, o, pool);
   }
@@ -89,11 +91,42 @@ function tune(l: PhotoLayer, pic: CanvasImageSource, i: number, o: Out, pool: Po
 
 export const hasVideo = (doc: Doc, i: number): boolean => frameLayers(doc, i).some((l) => l.type === 'photo' && !!l.video && !!l.asset);
 
-/** Průběh: kolikátý snímek se právě dělá a jaká jeho část je hotová (0–1). */
-export type Progress = (frame: number, part: number, video: boolean) => void;
+/** Jak dlouho je v Reelu vidět každý snímek: videa mají svou délku, ostatní zvolenou. */
+export const reelLengths = (doc: Doc, sec: number): number[] => Array.from({ length: doc.frames }, (_, i) => {
+  const v = frameLayers(doc, i).flatMap((l) => (l.type === 'photo' && l.video && l.asset ? [l.video.out - l.video.in] : []));
+  return v.length ? Math.min(MAX_CLIP, Math.max(...v)) : sec;
+});
+/** Délka přechodu; o ni se sousední snímky překrývají. */
+const CUT: Record<Cut, number> = { svenk: 0.55, prolnuti: 0.5, strih: 0 };
+/** Začátky snímků na časové ose a celková délka. */
+export function timeline(lengths: number[], cut: Cut): { starts: number[]; total: number; over: number } {
+  const over = Math.min(CUT[cut], ...lengths.map((l) => l / 3)), starts: number[] = [];
+  let t = 0;
+  lengths.forEach((l, i) => { starts.push(t); t += l - (i < lengths.length - 1 ? over : 0); });
+  return { starts, total: t, over };
+}
+
+/**
+ * Když se skládání videa nepovede (nejčastěji telefonu dojde paměť), zkusí se to znovu úsporněji:
+ * videa se nejdřív jedno po druhém zmenší a pak se skládá z malých souborů.
+ */
+async function sparing<T>(width: number, signal: AbortSignal, onRetry: (width: number) => void, job: (width: number, lean: boolean) => Promise<T>): Promise<{ out: T; width: number }> {
+  const tries: [number, boolean][] = [[width, false], [Math.min(width, FRAME_W), true], [720, true]];
+  for (let n = 0; ; n++) {
+    try { return { out: await job(...tries[n]), width: tries[n][0] }; } catch (e) {
+      if (signal.aborted || n === tries.length - 1 || e instanceof Notice || (e instanceof PhotoError && e.step === 'čtení')) throw e;
+      console.warn('Export se opakuje úsporněji', e);
+      onRetry(tries[n + 1][0]);
+      await new Promise((ok) => setTimeout(ok, 400)); // ať stihne prohlížeč uvolnit paměť
+    }
+  }
+}
+
+/** Průběh: kolikátý snímek se právě dělá a jaká jeho část je hotová (0–1). `reduced` = šířka, na kterou se muselo ustoupit. */
+export type Progress = (frame: number, part: number, video: boolean, reduced?: number) => void;
 
 export async function renderFrames(doc: Doc, name: string, width: number, onProgress: Progress, signal: AbortSignal): Promise<File[]> {
-  await loadFonts();
+  await loadFonts(fontsOf(doc));
   // s videem trvá export déle, displej nesmí mezitím zhasnout
   const awake = await navigator.wakeLock?.request('screen').catch(() => null);
   const photos = new FullLoader(), files: File[] = [], base = slug(name), o = outSize(doc, width), pool = new Pool();
@@ -105,7 +138,9 @@ export async function renderFrames(doc: Doc, name: string, width: number, onProg
       onProgress(i, 0, video);
       if (video) {
         const { renderClip } = await import('./video');
-        const blob = await renderClip(doc, i, o, photos, (part) => onProgress(i, part, true), signal);
+        let slow: number | undefined;
+        const { out: blob } = await sparing(width, signal, (w) => { slow = w; }, (w, lean) =>
+          renderClip(doc, i, outSize(doc, w), photos, (part) => onProgress(i, part, true, slow), signal, lean));
         files.push(new File([blob], `${n}.mp4`, { type: 'video/mp4', lastModified }));
       } else {
         still ??= makeCanvas(o.w, o.h);
@@ -123,6 +158,22 @@ export async function renderFrames(doc: Doc, name: string, width: number, onProg
     void awake?.release().catch(() => undefined);
   }
   return files;
+}
+
+/** Celý projekt jako jedno video na výšku. */
+export async function renderReelFile(doc: Doc, name: string, o: { sec: number; cut: Cut; width: number }, onProgress: (part: number, sparing: boolean) => void, signal: AbortSignal): Promise<{ file: File; silent: boolean; width: number }> {
+  await loadFonts(fontsOf(doc));
+  const awake = await navigator.wakeLock?.request('screen').catch(() => null), photos = new FullLoader();
+  try {
+    const { renderReel } = await import('./video');
+    let slow = false;
+    const { out: { blob, silent }, width } = await sparing(o.width, signal, () => { slow = true; }, (w, lean) =>
+      renderReel(doc, { ...o, width: w }, photos, (part) => onProgress(part, slow), signal, lean));
+    return { width, file: new File([blob], `${slug(name)}-reel.mp4`, { type: 'video/mp4', lastModified: Date.now() }), silent };
+  } finally {
+    photos.close();
+    void awake?.release().catch(() => undefined);
+  }
 }
 
 export function canShare(files: File[]): boolean {

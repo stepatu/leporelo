@@ -1,7 +1,9 @@
 import { layerPic } from './assets';
+import { drawChrome, type Chrome } from './chrome';
 import type { EditorState } from './editor-state';
 import { dist, hits, mid, normAngle, pinch, rotate, snapAngle, snapAxis, snapMove, type Pt } from './geometry';
 import { measure, moveDivider, setGrid, swapCells, type Divider } from './grid';
+import { lightProgress } from './light';
 import { clamp, clampCrop, frameH, FRAME_W, isDark, MAX_FRAMES, resizeBox, scaleLayer, stripW, type Doc, type Grid, type Layer, type PhotoLayer } from './model';
 import { moveFrame } from './ops';
 import { livePic, phaseOf, sync } from './players';
@@ -40,6 +42,8 @@ export interface StageEvents {
   /** klepnutí na záložku pod snímkem a na plus za posledním snímkem */
   onPage: (frame: number) => void;
   onAddPage: () => void;
+  /** dotyk mimo psaný text */
+  onWriteEnd: () => void;
   onView: () => void;
 }
 
@@ -54,6 +58,10 @@ export class Stage {
   focus: number | null = null;
   /** prázdný snímek, na který míří poslední klepnutí */
   tappedEmpty: number | null = null;
+  /** náhled ovládacích prvků Instagramu přes snímky */
+  chrome: Chrome | null = null;
+  private writing: string | null = null;
+  private moved = new Set<() => void>();
   private W = 0;
   private H = 0;
   private dpr = 1;
@@ -112,11 +120,36 @@ export class Stage {
 
   // ---------- pohled ----------
 
+  /** Zapne režim psaní: přiblíží na text a uvolní běžné hranice pohledu. */
+  write(id: string | null): void {
+    this.writing = id;
+    this.anim = null;
+    if (id) this.aim();
+    else { this.measure(); this.view.z = this.fit; this.view.y = frameH(this.ed.doc.ratio) / 2; this.clampView(); this.ev.onView(); }
+    this.redraw();
+  }
+  /** Drží psaný text uprostřed a tak velký, aby byl čitelný. */
+  aim(): void {
+    const l = this.ed.doc.layers.find((x) => x.id === this.writing);
+    if (l?.type !== 'text') return;
+    const s = sizeOf(l), w = Math.max(s.w, l.size * 3);
+    const z = Math.min((this.W * 0.86) / w, (this.H - 24) / Math.max(s.h, l.size * 1.2));
+    this.view.z = clamp(z, this.fit * 0.5, Math.max(this.fit * 1.25, 17 / l.size));
+    this.view.x = l.x;
+    this.view.y = l.y;
+    this.redraw();
+    for (const f of this.moved) f();
+  }
+  onMoved(fn: () => void): () => void { this.moved.add(fn); return () => this.moved.delete(fn); }
+  at(p: Pt): Pt { return this.toScreen(p); }
+  /** Okamžitý přepočet velikosti, nečeká na ResizeObserver. */
+  measure(): void { this.resize(false); }
+
   private get fit(): number {
     return Math.min((this.H - TOP - BOTTOM) / frameH(this.ed.doc.ratio), (this.W * 0.83) / FRAME_W);
   }
   /** Střed plochy pro pás; dole je místo na záložky. */
-  private get cy(): number { return (this.H + TOP - BOTTOM) / 2; }
+  private get cy(): number { return this.writing ? this.H / 2 : (this.H + TOP - BOTTOM) / 2; }
 
   private resize(notify = true): void {
     const r = this.canvas.getBoundingClientRect();
@@ -131,6 +164,7 @@ export class Stage {
     this.canvas.height = Math.round(this.H * this.dpr);
     if (!free) { if (this.anim) this.anim.z1 = this.fit; else this.view.z = this.fit; }
     this.fitted = true;
+    if (this.writing) this.aim();
     this.clampView();
     this.redraw();
     if (notify) this.ev.onView();
@@ -145,6 +179,7 @@ export class Stage {
   }
 
   private clampView(): void {
+    if (this.writing) return;
     const v = this.view, T = stripW(this.ed.doc), FH = frameH(this.ed.doc.ratio);
     const minZ = Math.min(this.fit, (this.W * 0.94) / T);
     v.z = clamp(v.z, minZ, Math.max(3, this.fit));
@@ -279,6 +314,7 @@ export class Stage {
   private onDown = (e: PointerEvent): void => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     if (this.fingers.size >= 2) return;
+    if (this.writing) { e.preventDefault(); this.ev.onWriteEnd(); return; }
     try { this.canvas.setPointerCapture(e.pointerId); } catch { /* prst už je pryč */ }
     this.anim = null;
     clearTimeout(this.holdTimer);
@@ -597,7 +633,7 @@ export class Stage {
     // stín listu a přesah vybrané vrstvy mimo plátno
     ctx.fillStyle = ink(0.16);
     ctx.fillRect(o.x + 2, o.y + 5, end.x - o.x - 4, end.y - o.y);
-    if (sel && !cell) {
+    if (sel && !cell && !this.writing) {
       ctx.save();
       world();
       ctx.globalAlpha = 0.28;
@@ -647,7 +683,17 @@ export class Stage {
     for (const l of clips) if (l !== sel) this.drawBadge(l);
 
     this.drawFolds(o, end);
-    this.drawPages(o, end);
+    if (!this.writing) this.drawPages(o, end);
+    if (this.chrome && FH === 1920 && this.g?.kind !== 'page') {
+      for (let i = 0; i < doc.frames; i++) {
+        if ((i + 1) * FRAME_W < see.l || i * FRAME_W > see.r) continue;
+        ctx.save();
+        world();
+        ctx.translate(i * FRAME_W, 0);
+        drawChrome(ctx, this.chrome, i, doc.frames);
+        ctx.restore();
+      }
+    }
     screen();
     if (this.focus !== null && this.focus < doc.frames && this.g?.kind !== 'page') {
       const fw = FRAME_W * v.z;
@@ -667,7 +713,7 @@ export class Stage {
       const y = this.toScreen({ x: 0, y: this.guides.y }).y;
       ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(this.W, y); ctx.stroke();
     }
-    if (sel && this.g?.kind !== 'swap' && this.g?.kind !== 'page') this.drawSelection(sel);
+    if (sel && !this.writing && this.g?.kind !== 'swap' && this.g?.kind !== 'page') this.drawSelection(sel);
     if (this.g?.kind === 'swap') this.drawSwap(this.g);
     if (this.g?.kind === 'page' && this.g.to >= 0) this.drawPageDrag(this.g);
   }
@@ -695,7 +741,7 @@ export class Stage {
     const { ctx } = this, z = this.view.z, v = l.video!;
     if (Math.min(l.w, l.h) * z < 64) return;
     const p = this.toScreen({ x: l.x - (l.rot ? 0 : l.w / 2), y: l.y + (l.rot ? 0 : l.h / 2) }), s = Math.round(v.out - v.in);
-    const label = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+    const part = lightProgress(l.asset), label = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}${part === undefined ? '' : ` připravuji ${part}\u00a0%`}`;
     ctx.save();
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.font = '700 12px "Svenk Grotesk", sans-serif';
