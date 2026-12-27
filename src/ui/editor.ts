@@ -258,7 +258,7 @@ export async function renderEditor(root: HTMLElement, id: string, goHome: () => 
         tab('fill', 'Pozadí', 'bg'),
         { icon: 'layers', label: 'Vrstvy', run: layersSheet, off: !ed.doc.layers.length },
         { icon: 'format', label: 'Formát', run: formatSheet },
-        { icon: 'save', label: 'Do šablon', off: !ed.doc.layers.length, run: () => void saveTemplate(rec.name, ed.doc).then(() => toast('Uloženo do šablon bez fotek, najdeš ji v\u00a0Novém projektu', { ms: 5000 }), () => toast('Šablonu se nepodařilo uložit. Zkontroluj volné místo v\u00a0telefonu.')) },
+        { icon: 'save', label: 'Do šablon', off: !ed.doc.layers.length, run: () => void saveTemplate(rec.name, ed.doc).then(() => toast('Uloženo bez fotek, najdeš ji na úvodní obrazovce v\u00a0Šablonách', { ms: 5000 }), () => toast('Šablonu se nepodařilo uložit. Zkontroluj volné místo v\u00a0telefonu.')) },
         ...(ed.doc.ratio === '9:16' ? [{ icon: 'zones' as const, label: 'Ovládání', on: !!stage.chrome, run: () => { stage.chrome = stage.chrome ? null : ed.doc.kind === 'reel' ? 'reel' : 'story'; update(); } }] : []),
       ];
     }

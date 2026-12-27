@@ -4,7 +4,7 @@ import { loadFonts } from '../fonts';
 import { layoutFrame, setGrid } from '../grid';
 import { emptyDoc, frameH, framesLabel, FRAME_W, uid, plural, type Doc, type Project, type Ratio } from '../model';
 import { collectGarbage, deleteProject, listProjects, persist, putProject, type ProjectRec } from '../store';
-import { confirmSheet, h, icon, iconButton, sheet, toast } from './dom';
+import { confirmSheet, h, icon, iconButton, sheet, toast, segmented } from './dom';
 import { formatPicker } from './format-picker';
 import { coverFromStore } from '../cover';
 import { drawSlice } from '../render';
@@ -12,6 +12,7 @@ import { fromTemplate, ownTemplate, saveTemplate, TEMPLATES, type Template } fro
 import { normalize, withoutPhotos } from '../ops';
 import { layoutPic } from './layout-sheet';
 import { isIOS, isStandalone } from './platform';
+import { sortable } from './sort';
 
 const heightRatio = (r: Ratio): number => frameH(r) / FRAME_W;
 
@@ -28,6 +29,9 @@ function when(t: number): string {
   return new Date(t).toLocaleDateString('cs-CZ', { day: 'numeric', month: 'numeric', year: 'numeric' });
 }
 
+type Folder = 'projekty' | 'sablony';
+let folder: Folder = 'projekty';
+
 export async function renderHome(root: HTMLElement, open: (id: string) => void): Promise<void> {
   await loadFonts();
   const list = h('ul', { class: 'cards' });
@@ -38,12 +42,22 @@ export async function renderHome(root: HTMLElement, open: (id: string) => void):
       h('button', { type: 'button', class: 'btn btn-main btn-big', onclick: () => newProject(projects.length, open) },
         icon('plus'), 'Nový projekt'))));
 
-  let projects: ProjectRec[] = [];
+  let projects: ProjectRec[] = [], mine: ProjectRec[] = [];
+  const tabs = segmented<Folder>('Složka', [{ v: 'projekty', t: 'Projekty' }, { v: 'sablony', t: 'Šablony' }], folder, (v) => { folder = v; void refresh(); scroller.scrollTop = 0; });
+  sortable(list, scroller, (items) => {
+    const byId = new Map(projects.map((p) => [p.id, p]));
+    projects = items.flatMap((el) => byId.get(el.dataset.id!) ?? []);
+    void Promise.all(projects.map((p, i) => { p.order = i; return putProject(p); })).catch(() => toast('Pořadí se nepodařilo uložit.'));
+  });
   const refresh = async () => {
-    projects = (await listProjects()).filter((p) => !p.tpl);
-    const kids: Node[] = [wordmark()];
+    // co ještě nemá ruční pořadí, je nahoře; ostatní drží místo, i když se upraví
+    const all = await listProjects();
+    mine = all.filter((p) => p.tpl);
+    projects = all.filter((p) => !p.tpl).sort((a, b) => (a.order ?? -1) - (b.order ?? -1));
+    const kids: Node[] = [wordmark(), h('div', { class: 'home-tabs' }, tabs.el)];
     if (isIOS && !isStandalone()) kids.push(installHint());
-    if (projects.length) {
+    if (folder === 'sablony') kids.push(templateFolder(mine, projects.length, open, refresh));
+    else if (projects.length) {
       missing = [];
       list.replaceChildren(...projects.map((p) => card(p, open, refresh)));
       const todo = missing;
@@ -102,7 +116,7 @@ function card(p: ProjectRec, open: (id: string) => void, refresh: () => Promise<
   };
   if (p.cover) void show(p.cover).catch(() => undefined);
   else missing.push(async () => { const cover = await coverFromStore(normalize(p.doc)); await putProject({ ...p, cover, coverAt: p.updated }); await show(cover); });
-  return h('li', { class: 'card' },
+  return h('li', { class: 'card', data: { id: p.id } },
     h('button', { type: 'button', class: 'card-open', aria: { label: `${p.name}, ${framesLabel(p.doc.frames)}, ${p.doc.ratio}, ${when(p.updated)}` }, onclick: () => open(p.id) },
       pic, h('span', { class: 'card-tag', aria: { hidden: 'true' } }, clips && icon('video', 14), p.doc.kind === 'reel' ? 'Reel' : String(p.doc.frames))),
     iconButton('more', `Možnosti: ${p.name}`, () => projectMenu(p, refresh), 'card-more'));
@@ -124,15 +138,15 @@ function projectMenu(p: ProjectRec, refresh: () => Promise<void>): void {
     h('div', { class: 'menu' },
       h('button', {
         type: 'button',
-        onclick: () => void done(putProject({ ...p, id: uid(), name: `${p.name} (kopie)`, created: Date.now(), updated: Date.now() })),
+        onclick: () => void done(putProject({ ...p, id: uid(), order: undefined, name: `${p.name} (kopie)`, created: Date.now(), updated: Date.now() })),
       }, icon('duplicate'), 'Duplikovat s\u00a0fotkami'),
       h('button', {
         type: 'button',
-        onclick: () => void done(putProject({ ...p, id: uid(), name: `${p.name} (bez fotek)`, created: Date.now(), updated: Date.now(), doc: withoutPhotos(p.doc), cover: undefined, coverAt: undefined })),
+        onclick: () => void done(putProject({ ...p, id: uid(), order: undefined, name: `${p.name} (bez fotek)`, created: Date.now(), updated: Date.now(), doc: withoutPhotos(p.doc), cover: undefined, coverAt: undefined })),
       }, icon('layout'), 'Duplikovat bez fotek'),
       h('button', {
         type: 'button',
-        onclick: () => void done(saveTemplate(p.name, p.doc)).then(() => toast('Uloženo do šablon, najdeš ji v\u00a0Novém projektu')),
+        onclick: () => void done(saveTemplate(p.name, p.doc)).then(() => toast('Uloženo mezi šablony')),
       }, icon('save'), 'Uložit jako šablonu'),
       h('button', {
         type: 'button', class: 'danger',
@@ -147,47 +161,58 @@ function projectMenu(p: ProjectRec, refresh: () => Promise<void>): void {
   ]);
 }
 
-function newProject(count: number, open: (id: string) => void): void {
-  let busy = false;
-  const create = async (ratio: Ratio, kind: NonNullable<Doc['kind']>, from?: Template) => {
-    if (busy) return;
-    busy = true;
-    const p: Project = { id: uid(), name: from?.name ?? `Projekt ${count + 1}`, created: Date.now(), updated: Date.now(), doc: from ? await fromTemplate(from) : { ...emptyDoc(ratio, 1), kind } };
-    try { await putProject(p); } catch { busy = false; toast('Projekt se nepodařilo uložit. Zkontroluj volné místo v telefonu.'); return; }
+let busy = false;
+async function create(count: number, open: (id: string) => void, ratio: Ratio, kind: NonNullable<Doc['kind']>, from?: Template): Promise<void> {
+  if (busy) return;
+  busy = true;
+  try {
+    const now = Date.now(), p: Project = { id: uid(), name: from?.name ?? `Projekt ${count + 1}`, created: now, updated: now, doc: from ? await fromTemplate(from) : { ...emptyDoc(ratio, 1), kind } };
+    await putProject(p);
     void persist();
-    s.close();
+    document.querySelector<HTMLDialogElement>('dialog.sheet[open]')?.close();
     open(p.id);
     if (from) toast(`Klepni na místo pro fotku a\u00a0vyber jich klidně ${from.photos} najednou, rozmístí se samy.`, { ms: 9000, brief: true });
+  } catch { toast('Projekt se nepodařilo uložit. Zkontroluj volné místo v\u00a0telefonu.'); } finally { busy = false; }
+}
+
+const isStory = (t: Template): boolean => t.ratio === '9:16';
+function templateCard(t: Template, use: () => void, remove?: () => Promise<void>): HTMLElement {
+  const c = h('canvas', { width: 0, height: 0 }), label = `${framesLabel(t.frames)}, ${plural(t.photos, 'fotka', 'fotky', 'fotek')}`;
+  void fromTemplate(t).then((doc) => {
+    const n = Math.min(4.6, t.frames), k = (isStory(t) ? 420 : 240) / frameH(t.ratio);
+    c.width = Math.round(n * FRAME_W * k);
+    c.height = Math.round(frameH(t.ratio) * k);
+    c.style.aspectRatio = `${c.width} / ${c.height}`;
+    drawSlice(c.getContext('2d')!, doc, () => null, 0, n * FRAME_W, k);
+  });
+  return h('div', { class: `tpl-box${!isStory(t) || t.frames > 1 ? ' tpl-wide' : ''}` },
+    h('button', { type: 'button', class: 'tpl', aria: { label: `Šablona ${t.name}` }, onclick: use }, c, h('strong', null, t.name), h('span', null, label)),
+    remove && iconButton('trash', `Smazat šablonu ${t.name}`, async () => {
+      if (await confirmSheet('Smazat šablonu?', `„${t.name}“ zmizí ze šablon. Projekty, které z\u00a0ní vznikly, zůstanou.`, 'Smazat')) await remove();
+    }, 'tpl-del'));
+}
+
+/** Složka se šablonami: vlastní jsou v každém oddílu první. */
+function templateFolder(mine: ProjectRec[], count: number, open: (id: string) => void, refresh: () => Promise<void>): HTMLElement {
+  const own = mine.map(ownTemplate), part = (title: string, fits: (t: Template) => boolean) => {
+    const cards = [
+      ...own.filter(fits).map((t) => templateCard(t, () => void create(count, open, t.ratio, isStory(t) ? 'story' : 'post', t), async () => { await deleteProject(t.id); await refresh(); })),
+      ...TEMPLATES.filter(fits).map((t) => templateCard(t, () => void create(count, open, t.ratio, isStory(t) ? 'story' : 'post', t))),
+    ];
+    return h('section', null, h('h2', { class: 'tpl-head' }, title), h('div', { class: 'tpls' }, ...cards));
   };
+  return h('div', { class: 'tpl-folder' }, part('Příspěvek', (t) => !isStory(t)), part('Story', isStory),
+    h('p', { class: 'note' }, 'Vlastní šablonu uložíš v\u00a0nabídce ••• u\u00a0projektu.'));
+}
+
+function newProject(count: number, open: (id: string) => void): void {
   /** Karta ve skutečném poměru stran s náznakem příspěvku, Story nebo Reelu. */
   const kinds: [Ratio, NonNullable<Doc['kind']>, string, string][] = [['3:4', 'post', 'Příspěvek', 'r(1,1,c(1,1))'], ['9:16', 'story', 'Story', 'r(2,1)'], ['9:16', 'reel', 'Reel', '1']];
-  const cards = kinds.map(([ratio, kind, title, src]) => h('button', { type: 'button', class: `start start-${kind}`, onclick: () => void create(ratio, kind) },
+  const cards = kinds.map(([ratio, kind, title, src]) => h('button', { type: 'button', class: `start start-${kind}`, onclick: () => void create(count, open, ratio, kind) },
     h('span', { class: 'start-art', style: `aspect-ratio:${FRAME_W}/${frameH(ratio)}` }, layoutPic(src, ratio, 150), h('i', { class: 'start-top' }), h('i', { class: 'start-bottom' })),
     h('strong', null, title), h('span', null, ratio)));
-  const other = h('button', { type: 'button', class: 'start start-other', onclick: () => body.replaceChildren(formatPicker(null, (r) => void create(r, 'post'))) },
+  const other = h('button', { type: 'button', class: 'start start-other', onclick: () => body.replaceChildren(formatPicker(null, (r) => void create(count, open, r, 'post'))) },
     h('span', { class: 'start-art' }, icon('format', 26)), h('strong', null, 'Jiné'), h('span', null, '4:5, 1:1, na\u00a0šířku'));
-  const card = (t: Template, mine = false) => {
-    const c = h('canvas', { width: 0, height: 0 }), label = `${framesLabel(t.frames)}, ${plural(t.photos, 'fotka', 'fotky', 'fotek')}`;
-    void fromTemplate(t).then((doc) => {
-      const n = Math.min(4.6, t.frames), k = (t.frames > 1 ? 240 : 420) / frameH(t.ratio);
-      c.width = Math.round(n * FRAME_W * k);
-      c.height = Math.round(frameH(t.ratio) * k);
-      c.style.aspectRatio = `${c.width} / ${c.height}`;
-      drawSlice(c.getContext('2d')!, doc, () => null, 0, n * FRAME_W, k);
-    });
-    const open = h('button', { type: 'button', class: 'tpl', aria: { label: `Šablona ${t.name}` }, onclick: () => void create(t.ratio, t.ratio === '9:16' ? 'story' : 'post', t) }, c, h('strong', null, t.name), h('span', null, label));
-    const box = h('div', { class: `tpl-box${t.frames > 1 ? ' tpl-wide' : ''}` }, open, mine && iconButton('trash', `Smazat šablonu ${t.name}`, async () => {
-      if (!(await confirmSheet('Smazat šablonu?', `„${t.name}“ zmizí ze šablon. Projekty, které z\u00a0ní vznikly, zůstanou.`, 'Smazat'))) return;
-      await deleteProject(t.id);
-      box.remove();
-    }, 'tpl-del'));
-    return box;
-  };
-  const own = h('div');
-  void listProjects().then((all) => {
-    const mine = all.filter((p) => p.tpl);
-    if (mine.length) own.append(h('h3', { class: 'tpl-head' }, 'Moje šablony'), h('div', { class: 'tpls' }, ...mine.map((p) => card(ownTemplate(p), true))));
-  });
-  const body: HTMLElement = h('div', null, h('div', { class: 'starts' }, ...cards, other), own, h('h3', { class: 'tpl-head' }, 'Šablony'), h('div', { class: 'tpls' }, ...TEMPLATES.map((t) => card(t))));
-  const s = sheet('Nový projekt', [body]);
+  const body: HTMLElement = h('div', null, h('div', { class: 'starts' }, ...cards, other));
+  sheet('Nový projekt', [body]);
 }

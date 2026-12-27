@@ -79,7 +79,7 @@ export async function layouts(browser, base, device, check) {
   await page.locator('.home-foot .btn').click();
   check('nový projekt: Příspěvek, Story, Reel, Jiné', (await page.locator('.start > span:last-child').allTextContents()).slice(0, 3).join() === '3:4,9:16,9:16');
   await page.locator('.start', { hasText: 'Jiné' }).click();
-  check('formáty: 3:4 první, vše na výšku', (await page.locator('.formats strong').allTextContents()).join() === '3:4,9:16,4:5,1:1' && await page.locator('.segmented [aria-pressed="true"]').textContent() === 'Na výšku');
+  check('formáty: 3:4 první, vše na výšku', (await page.locator('.formats strong').allTextContents()).join() === '3:4,9:16,4:5,1:1' && await page.locator('dialog .segmented [aria-pressed="true"]').textContent() === 'Na výšku');
   await page.locator('.formats button').first().click();
   await page.waitForSelector('.stage');
   await page.waitForTimeout(250);

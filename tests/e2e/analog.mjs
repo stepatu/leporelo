@@ -6,9 +6,11 @@ export async function analog(browser, base, device, check) {
   const photos = (d) => d.layers.filter((l) => l.type === 'photo');
 
   // --- šablona ---
-  await page.locator('.home-foot .btn').click();
-  await page.waitForFunction(() => [...document.querySelectorAll('.tpl canvas')].every((c) => c.width > 0));
-  check('šablony v novém projektu', (await page.locator('.tpl strong').allTextContents()).join() === 'Analog z cest,Svatba,Deník,Galerie,Náš okamžik,Pár cvaků,Tři instantní,Rok na filmu');
+  const shelf = async (t) => { await page.locator('.home-tabs button', { hasText: t }).click(); await page.waitForTimeout(250); };
+  const part = (t) => page.locator('.tpl-folder section', { has: page.locator('h2', { hasText: t }) }).locator('.tpl strong').allTextContents();
+  await shelf('Šablony');
+  await page.waitForFunction(() => document.querySelectorAll('.tpl canvas').length > 5 && [...document.querySelectorAll('.tpl canvas')].every((c) => c.width > 0));
+  check('šablony mají na úvodu složku s oddíly', (await part('Příspěvek')).join() === 'Analog z cest,Svatba,Deník,Galerie' && (await part('Story')).join() === 'Náš okamžik,Pár cvaků,Tři instantní,Rok na filmu');
   await page.getByLabel('Šablona Analog z cest').click();
   await page.waitForSelector('.stage');
   await page.waitForTimeout(300);
@@ -21,6 +23,7 @@ export async function analog(browser, base, device, check) {
   check('víc fotek naráz se rozmístí i na další snímky', photos(d).filter((l) => l.asset).length === 7 && cells(d, 3).every((l) => l.asset) && await page.locator('dialog[open]').count() === 0);
   check('fotky v šabloně mají filmový vzhled', photos(d).filter((l) => l.asset).every((l) => l.flt?.id === 'cesty'));
   await page.getByLabel('Zpět na přehled').click();
+  await shelf('Projekty');
   await page.locator('.card').first().waitFor();
 
   // --- rámečky ---
@@ -75,18 +78,34 @@ export async function analog(browser, base, device, check) {
   d = await doc();
   check('kopie bez fotek má stejné rozvržení a texty', photos(d).length === 3 && photos(d).every((l) => !l.asset) && d.grids[0].pad.x === 82 && d.layers.filter((l) => l.type === 'text').length === 2);
   await page.getByLabel('Zpět na přehled').click();
-  await page.locator('.home-foot .btn').click();
-  await page.getByText('Moje šablony').waitFor();
+  await shelf('Šablony');
+  check('vlastní šablona je ve svém oddílu první', (await part('Příspěvek')).length === 5 && await page.locator('.tpl-del').count() === 1);
   await page.locator('.tpl').first().click();
   await page.waitForSelector('.stage');
   d = await doc();
   check('z vlastní šablony vznikne nový projekt', photos(d).length === 3 && photos(d).every((l) => !l.asset));
   await page.getByLabel('Zpět na přehled').click();
-  await page.locator('.home-foot .btn').click();
   await page.locator('.tpl-del').click();
   await page.locator('dialog .btn-main', { hasText: 'Smazat' }).click();
   await page.waitForTimeout(200);
   check('vlastní šablona jde smazat', await page.locator('.tpl-del').count() === 0);
+  // --- řazení projektů ---
+  await shelf('Projekty');
+  await page.locator('.card').nth(2).waitFor();
+  const order = () => page.locator('.card').evaluateAll((l) => l.map((e) => e.dataset.id)), was = await order();
+  const mid = async (i) => { const b = await page.locator('.card').nth(i).boundingBox(); return { x: b.x + b.width / 2, y: b.y + b.height * 0.6 }; };
+  await T.hold([await mid(0), await mid(2)], 480);
+  await page.waitForTimeout(400);
+  const moved = await order();
+  check('projekt jde podržením přetáhnout jinam', moved.join() === [was[1], was[2], was[0], ...was.slice(3)].join() && await page.locator('.stage').count() === 0);
+  await page.reload();
+  await page.locator('.card').nth(2).waitFor();
+  check('pořadí se pamatuje i po znovuotevření', (await order()).join() === moved.join());
+  await T.gesture([[await mid(1), await mid(0)]]);
+  check('rychlé přejetí pořadí nemění', (await order()).join() === moved.join());
+  await page.locator('.card-open').nth(1).click();
+  await page.waitForSelector('.stage');
+  check('klepnutí projekt pořád otevře', true);
   check('šablony a rámečky bez chyby v konzoli', errors.length === 0, errors.join(' | '));
   await ctx.close();
 }
