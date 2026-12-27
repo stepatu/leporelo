@@ -76,6 +76,8 @@ export interface PhotoLayer extends Base {
   video?: VideoClip;
   /** mřížka, do které fotka patří; pozici a velikost pak určuje ona */
   grid?: string;
+  /** fotka na pozadí: vyplňuje celý svůj snímek a leží pod rozvržením */
+  back?: boolean;
   /** barva prázdného rámečku */
   tint?: string;
 }
@@ -159,6 +161,9 @@ export interface Project {
   updated: number;
   doc: Doc;
 }
+
+/** Fotka, jejíž místo určuje snímek: posouvá a zvětšuje se jen výřez, ne rámeček. */
+export const fixed = (l: Layer): l is PhotoLayer => l.type === 'photo' && (!!l.grid || !!l.back);
 
 export const frameH = (ratio: Ratio): number => HEIGHT[ratio];
 export const stripW = (doc: Doc): number => doc.frames * FRAME_W;

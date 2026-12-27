@@ -5,10 +5,8 @@ import { cleanAdjust } from '../adjust';
 import { dropPreviews, importMedia, layerPic, loadPreviews, lostVideos, PhotoError, watchSaving } from '../assets';
 import { EditorState } from '../editor-state';
 import { loadFonts } from '../fonts';
-import { frameOf, framePhotos, gridAt, layoutFrame, release } from '../grid';
-import {
-  clampCrop, frameH, FRAME_W, moveLayer, newPhoto, newText, plural, putPhoto, stripW, type Adjust, type Align, type Doc, type FontId, type Layer, type PhotoLayer, type ShapeLayer, type TextLayer,
-} from '../model';
+import { backAt, setBack, frameOf, framePhotos, gridAt, layoutFrame, release } from '../grid';
+import { fixed, clampCrop, frameH, FRAME_W, moveLayer, newPhoto, newText, plural, putPhoto, stripW, type Adjust, type Align, type Doc, type FontId, type Layer, type PhotoLayer, type ShapeLayer, type TextLayer } from '../model';
 import { duplicateLayer, fontsOf, normalize, panorama, removeLayer, setRatio } from '../ops';
 import { hold, onLight, prepare, rest, stopAll } from '../light';
 import { dropPlayers, refresh } from '../players';
@@ -28,7 +26,7 @@ import { adjustTray, cropTray, effectsTray, layoutTray, positionTray, frameTray,
 import { pickPhotos } from './platform';
 import { openPreview } from './preview';
 import { fontTray, textStyleTray } from './text-trays';
-import { colorRow, slider, tabTray, type Tray } from './tray';
+import { buttonRow, colorRow, slider, tabTray, type Tray } from './tray';
 import { writeOnCanvas, type Writing } from './write';
 
 type PanelId = 'bg' | 'color' | 'font' | 'size' | 'textstyle' | 'layout' | 'shapes' | 'line' | 'adjust' | 'effects' | 'video' | 'style' | 'frame' | 'position' | 'crop';
@@ -193,6 +191,17 @@ export async function renderEditor(root: HTMLElement, id: string, goHome: () => 
     });
   }
 
+  /** Fotka přes celý snímek pod rozvržením; hned zůstane vybraná, aby se dala posunout. */
+  function pickBack(frame: number): void {
+    pickPhotos(false, async (files) => {
+      const [p] = await load(files.slice(0, 1));
+      if (!p) return;
+      ed.apply(setBack(ed.doc, frame, p));
+      ed.select(backAt(ed.doc, frame)!.id);
+      toast('Prstem pozadí posuneš, dvěma zvětšíš. Podržením ho přetáhneš na jinou fotku a\u00a0prohodí se.', { ms: 7000, brief: true });
+    }, waiting);
+  }
+
   function replacePhoto(l: PhotoLayer): void {
     pickPhotos(false, async (files) => {
       const [p] = await load(files.slice(0, 1));
@@ -280,7 +289,7 @@ export async function renderEditor(root: HTMLElement, id: string, goHome: () => 
         tab('effects', 'Efekty', 'effects'),
         tab('frame', 'Rámečky', 'frame'),
         tab('style', 'Styl', 'style'),
-        ...(l.grid
+        ...(fixed(l)
           ? [{ icon: 'release' as const, label: 'Uvolnit', run: () => { ed.apply(release(ed.doc, l.id)); toast('Fotka je teď volná, můžeš ji posouvat kamkoli.'); } }]
           : [tab('position', 'Poloha', 'position'), ...order]),
         ...end,
@@ -298,7 +307,7 @@ export async function renderEditor(root: HTMLElement, id: string, goHome: () => 
   /** Které panely patří k čemu; při změně výběru se nevhodný zavře. */
   const fits = (p: PanelId, l: Layer | null): boolean => {
     if (!l) return ['bg', 'layout', 'shapes'].includes(p);
-    if (l.type === 'photo') return !!l.asset && (['adjust', 'effects', 'style', 'frame'].includes(p) || (p === 'video' && !!l.video) || (p === 'position' && !l.grid) || (p === 'crop' && ed.crop));
+    if (l.type === 'photo') return !!l.asset && (['adjust', 'effects', 'style', 'frame'].includes(p) || (p === 'video' && !!l.video) || (p === 'position' && !fixed(l)) || (p === 'crop' && ed.crop));
     return p === 'color' || (p === 'line' && l.type === 'shape' && !!l.stroke) || (l.type === 'text' && ['font', 'size', 'textstyle'].includes(p));
   };
 
@@ -358,7 +367,22 @@ export async function renderEditor(root: HTMLElement, id: string, goHome: () => 
   function makePanel(l: Layer | null, frame: number): Tray | null {
     const commit = () => ed.commit();
     switch (panel) {
-      case 'bg': return colorRow(() => ed.doc.bg, (c) => ed.live({ ...ed.doc, bg: c }), commit);
+      case 'bg': {
+        layoutFor = frame;
+        const back = backAt(ed.doc, frame), again = () => { panelKey = ''; update(); };
+        return tabTray([
+          { id: 'fotka', label: 'Fotka', body: () => ({ el: buttonRow(back?.asset ? [
+            { icon: 'crop', label: 'Posunout', run: () => ed.select(back.id) },
+            { icon: 'swap', label: 'Vyměnit', run: () => pickBack(frame) },
+            { icon: 'trash', label: 'Odebrat', run: () => { ed.apply(removeLayer(ed.doc, back.id)); again(); } },
+          ] : [{ icon: 'photo', label: 'Přidat fotku na pozadí', run: () => pickBack(frame) }]) }) },
+          ...(back?.asset ? [{ id: 'mlha', label: 'Rozmazání', body: () => slider({
+            label: 'Rozmazání pozadí', min: 0, max: 1, step: 0.01, fmt: (v) => String(Math.round(v * 100)), commit, get: () => backAt(ed.doc, frame)?.adj?.blur ?? 0,
+            set: (v) => ed.patch(back.id, (x) => ({ ...(x as PhotoLayer), adj: cleanAdjust({ ...(x as PhotoLayer).adj, blur: v }) })),
+          }) }] : []),
+          { id: 'barva', label: 'Barva', body: () => colorRow(() => ed.doc.bg, (c) => ed.live({ ...ed.doc, bg: c }), commit) },
+        ], memo('bg').start, memo('bg').onTab);
+      }
       case 'layout': layoutFor = frame; return layoutTray(ed, frame, memo('layout'), () => { panelKey = ''; update(); }, () => openLayouts(frame));
       case 'shapes': {
         const tint = gridAt(ed.doc, frame) ? '#FFFFFF' : '#FF4B2B';
@@ -464,7 +488,7 @@ export async function renderEditor(root: HTMLElement, id: string, goHome: () => 
   function layersSheet(): void {
     const list = h('ol', { class: 'layers' });
     const name = (l: Layer) =>
-      l.type === 'text' ? l.text.replace(/\s+/g, ' ') : l.type === 'shape' ? 'Tvar' : !l.asset ? 'Prázdné pole' : `${l.video ? 'Video' : 'Fotka'}${l.grid ? ' v rozvržení' : ''}`;
+      l.type === 'text' ? l.text.replace(/\s+/g, ' ') : l.type === 'shape' ? 'Tvar' : !l.asset ? 'Prázdné pole' : `${l.video ? 'Video' : 'Fotka'}${l.back ? ' na pozadí' : l.grid ? ' v rozvržení' : ''}`;
     const where = (l: Layer) => {
       const b = layerBounds(l), n = ed.doc.frames;
       if (b.r <= 0 || b.l >= stripW(ed.doc)) return 'mimo plátno';

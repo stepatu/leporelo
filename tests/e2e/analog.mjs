@@ -99,6 +99,32 @@ export async function analog(browser, base, device, check) {
   d = await doc();
   const words = d.layers.filter((l) => l.type === 'text');
   check('rozvržení s popiskem přidá řádek pod fotky', words.length === 2 && words.every((t) => cells(d, 0).every((l) => t.y > l.y + l.h / 2)));
+  // --- fotka na pozadí pod rozvržením ---
+  await page.keyboard.press('Escape');
+  if (await page.getByText('Hotovo', { exact: true }).count()) await tool('Hotovo');
+  await tool('Pozadí');
+  await page.locator('.tab', { hasText: /^Fotka$/ }).click();
+  await pick(() => page.locator('.act', { hasText: 'Přidat fotku na pozadí' }).click(), ['L2']);
+  d = await doc();
+  const back = () => photos(d).find((l) => l.back);
+  check('fotka na pozadí vyplní snímek a leží vespod', d.layers[0].id === back()?.id && back().w === 1080 && back().h === 1440 && cells(d, 0).length === 3);
+  const v2 = await view(d, 0), rim = v2.at(40, 700), was2 = back().cx;
+  await T.gesture([[rim, { x: rim.x + 60, y: rim.y }]]);
+  await page.waitForTimeout(200);
+  d = await doc();
+  check('pozadí jde prstem posunout, rámeček drží', back().cx !== was2 && back().x === 540 && back().w === 1080, `${was2} → ${back().cx}`);
+  const one0 = cells(d, 0).find((l) => l.asset), spot = v2.at(one0.x, one0.y), assets = [back().asset, one0.asset];
+  await tool('Hotovo');
+  await T.hold([rim, spot], 520);
+  await page.waitForTimeout(300);
+  d = await doc();
+  check('podržením se pozadí prohodí s fotkou v rozvržení', back().asset === assets[1] && d.layers.find((l) => l.id === one0.id).asset === assets[0]);
+  await tool('Pozadí');
+  await page.locator('.act', { hasText: 'Odebrat' }).click();
+  d = await doc();
+  check('pozadí jde odebrat, rozvržení zůstane', !back() && cells(d, 0).length === 3);
+  await tool('Pozadí');
+
   // --- vlastní šablona a kopie bez fotek ---
   await page.getByLabel('Zpět na přehled').click();
   const menu = async (t) => { await page.locator('.card-more').first().click(); await page.locator('.menu button', { hasText: t }).click(); await page.waitForTimeout(400); };

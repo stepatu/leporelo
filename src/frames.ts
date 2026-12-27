@@ -3,6 +3,8 @@
  * Všechno je kresba, žádné obrázky; na okraji filmu jsou jen čísla políček a citlivost.
  * Nepravidelnosti vycházejí z id fotky, takže editor i export kreslí totéž.
  */
+import { grainTile } from './develop';
+
 type Ctx = CanvasRenderingContext2D;
 export interface Inset { t: number; r: number; b: number; l: number }
 /** okno pro fotku: posun středu a rozměr */
@@ -14,7 +16,8 @@ export interface PhotoFrame { id: string; k: number; n?: number }
 
 export const FRAME_GROUPS: { id: FrameDef['group']; label: string }[] = [{ id: 'film', label: 'Film' }, { id: 'komora', label: 'Okraje' }, { id: 'papir', label: 'Papír a instant' }];
 
-const BLACK = '#070606', AMBER = '#F47A1C';
+/** černá na starém filmu není černá: hnědne a po kraji bledne */
+const BLACK = '#0B0908', AMBER = '#EFA24A', RUST = '#D8733A', CREAM = '#E6DCC6';
 const even = (v: number): Inset => ({ t: v, r: v, b: v, l: v });
 /** kratší kraje a delší kraje; perforace běží podél delší strany */
 const sides = (wide: boolean, long: number, short: number): Inset => (wide ? { t: long, b: long, l: short, r: short } : { t: short, b: short, l: long, r: long });
@@ -22,26 +25,22 @@ const sides = (wide: boolean, long: number, short: number): Inset => (wide ? { t
 // ---------- kreslení ----------
 
 type P = [number, number];
-/** Obdélník s nepravidelným okrajem: pomalé vlnění a sem tam schůdek jako po pilníku. */
-function rough(x: number, y: number, w: number, h: number, amp: number, rnd: () => number, corner = 0): P[] {
-  const out: P[] = [], side = (ax: number, ay: number, bx: number, by: number, nx: number, ny: number) => {
-    const len = Math.hypot(bx - ax, by - ay), n = Math.max(6, Math.round(len / 9));
-    let level = 0, wave = rnd() * 6.28;
-    const f = 1.5 + rnd() * 2.5;
-    for (let i = 0; i <= n; i++) {
-      const t = i / n;
-      if (rnd() < 0.045) level = (rnd() - 0.5) * 1.3;
-      wave += (rnd() - 0.5) * 0.5;
-      const e = Math.min(1, t * 9, (1 - t) * 9), o = amp * e * (level + 0.5 * Math.sin(t * f * 6.28 + wave) + (rnd() - 0.5) * 0.34);
-      out.push([ax + (bx - ax) * t + nx * o, ay + (by - ay) * t + ny * o]);
-    }
-  };
-  const c = corner;
-  side(x + c, y, x + w - c, y, 0, -1);
-  side(x + w, y + c, x + w, y + h - c, 1, 0);
-  side(x + w - c, y + h, x + c, y + h, 0, 1);
-  side(x, y + h - c, x, y + c, -1, 0);
-  return out;
+/** Plynulý náhodný průběh 0–1 po obvodu; na konci navazuje na začátek. */
+function drift(len: number, rnd: () => number): (s: number) => number {
+  const waves = [[210, 1], [58, 0.5], [17, 0.22]].map(([step, k]) => { const n = Math.max(3, Math.round(len / step)); return { n, k, v: Array.from({ length: n }, rnd) }; });
+  const sum = waves.reduce((a, w) => a + w.k, 0);
+  return (s) => waves.reduce((a, { n, k, v }) => { const t = (s / len) * n, i = Math.floor(t), f = t - i, e = f * f * (3 - 2 * f); return a + k * (v[i % n] + (v[(i + 1) % n] - v[i % n]) * e); }, 0) / sum;
+}
+/** Zaoblený obdélník, jehož hrana se jemně vlní dovnitř (`-1`) nebo na obě strany (`0`), nikdy ne schodovitě. */
+function contour(x: number, y: number, w: number, h: number, r: number, amp: number, rnd: () => number, way: -1 | 0 = -1): P[] {
+  const base: [number, number, number, number][] = [], step = 6;
+  const line = (ax: number, ay: number, bx: number, by: number, nx: number, ny: number) => { const n = Math.max(2, Math.round(Math.hypot(bx - ax, by - ay) / step)); for (let i = 0; i < n; i++) base.push([ax + ((bx - ax) * i) / n, ay + ((by - ay) * i) / n, nx, ny]); };
+  const arc = (cx: number, cy: number, from: number) => { const n = Math.max(4, Math.round((r * 1.6) / step)); for (let i = 0; i < n; i++) { const a = from + ((Math.PI / 2) * i) / n; base.push([cx + r * Math.cos(a), cy + r * Math.sin(a), Math.cos(a), Math.sin(a)]); } };
+  const X = x + w, Y = y + h, q = Math.PI / 2;
+  line(x + r, y, X - r, y, 0, -1); arc(X - r, y + r, -q); line(X, y + r, X, Y - r, 1, 0); arc(X - r, Y - r, 0);
+  line(X - r, Y, x + r, Y, 0, 1); arc(x + r, Y - r, q); line(x, Y - r, x, y + r, -1, 0); arc(x + r, y + r, 2 * q);
+  const len = base.length * step, d = drift(len, rnd);
+  return base.map(([bx, by, nx, ny], i) => { const o = amp * (way ? -d(i * step) : 2 * d(i * step) - 1); return [bx + nx * o, by + ny * o]; });
 }
 const trace = (ctx: Ctx, p: P[]): void => { p.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.closePath(); };
 const hole = (ctx: Ctx, p: Pane, grow = -0.6): void => ctx.rect(p.x - p.w / 2 - grow, p.y - p.h / 2 - grow, p.w + 2 * grow, p.h + 2 * grow);
@@ -58,162 +57,193 @@ const box = (b: Brush, r = 0) => (ctx: Ctx): void => ctx.roundRect(-b.w / 2, -b.
 /** Okno se zaoblenými rohy. */
 const inner = (p: Pane, r: number) => (ctx: Ctx): void => ctx.roundRect(p.x - p.w / 2 + 0.6, p.y - p.h / 2 + 0.6, p.w - 1.2, p.h - 1.2, r);
 
-/** Tečkové písmo, jaké exponuje fabrika na okraj filmu. */
-const DOTS: Record<string, string> = {
-  A: '01110 10001 10001 11111 10001 10001 10001',
-  0: '01110 10001 10001 10001 10001 10001 01110', 1: '00100 01100 00100 00100 00100 00100 01110', 5: '11111 10000 11110 00001 00001 10001 01110', 9: '01110 10001 10001 01111 00001 00001 01110', 2: '01110 10001 00001 00110 01000 10000 11111', 3: '11110 00001 00001 01110 00001 00001 11110',
-  4: '00010 00110 01010 10010 11111 00010 00010', 6: '01110 10000 10000 11110 10001 10001 01110', 7: '11111 00001 00010 00100 01000 01000 01000', 8: '01110 10001 10001 01110 10001 10001 01110',
-};
-const dotsWidth = (text: string, h: number): number => ([...text].reduce((v, ch) => v + (DOTS[ch] ? 6 : 3.4), 0) * h) / 7;
-/** `h` je výška písma; vrací šířku. `turn` otočí text podél svislé strany. */
-function dots(ctx: Ctx, text: string, x: number, y: number, h: number, color: string, turn = 0): number {
-  const s = h / 7;
+const scaleOf = (ctx: Ctx): number => { const m = ctx.getTransform(); return Math.hypot(m.a, m.b); };
+interface Stock { colors?: [string, string]; r?: number; amp?: number; outer?: (ctx: Ctx) => void; fog?: string }
+/**
+ * Kousek filmu kolem fotky: vybledlý podklad se zrnem, měkká hrana okénka, světlo rozpité
+ * do obrazu a prach. Vnější hrana je rovná, aby po stranách neprosvítalo pozadí.
+ */
+function film(b: Brush, o: Stock = {}): void {
+  const { ctx, w, h, u, p, rnd } = b, amp = (o.amp ?? 0.0028) * u, gate = contour(p.x - p.w / 2 + 0.6, p.y - p.h / 2 + 0.6, p.w - 1.2, p.h - 1.2, (o.r ?? 0.012) * u, amp, rnd);
+  const [c1, c2] = o.colors ?? ['#17110D', '#0C0908'], outer = o.outer ?? box(b);
+  // okraj okénka vrhá do obrazu měkký teplý stín; kreslí se jen stín, samotný okraj je mimo výřez
+  ctx.save();
+  ctx.beginPath(); trace(ctx, gate); ctx.clip();
+  for (const [size, a] of [[0.05, 0.42], [0.012, 0.6]]) {
+    ctx.shadowColor = `rgba(40,18,8,${a})`;
+    ctx.shadowBlur = size * u * scaleOf(ctx);
+    ctx.fillStyle = '#000';
+    ctx.beginPath(); ctx.rect(-w, -h, 2 * w, 2 * h); trace(ctx, gate); ctx.fill('evenodd');
+  }
+  ctx.restore();
+
+  const g = ctx.createLinearGradient(-w / 2, -h / 2, w / 2, h / 2);
+  g.addColorStop(0, c1); g.addColorStop(0.45, c2); g.addColorStop(0.8, c2); g.addColorStop(1, c1);
+  ctx.save();
+  ctx.fillStyle = g;
+  ctx.beginPath(); outer(ctx); trace(ctx, gate); ctx.fill('evenodd');
+  ctx.beginPath(); outer(ctx); trace(ctx, gate); ctx.clip('evenodd');
+  // vybledlá místa
+  for (let i = 0; i < 3; i++) {
+    const side = Math.floor(rnd() * 4), t = rnd() - 0.5, x = side < 2 ? (side ? w / 2 : -w / 2) : t * w, y = side < 2 ? t * h : side === 2 ? -h / 2 : h / 2, R = u * (0.3 + rnd() * 0.4), q = ctx.createRadialGradient(x, y, 0, x, y, R);
+    q.addColorStop(0, o.fog ?? 'rgba(120,64,32,.22)'); q.addColorStop(1, 'rgba(128,66,30,0)');
+    ctx.fillStyle = q; ctx.fillRect(-w / 2, -h / 2, w, h);
+  }
+  ctx.globalCompositeOperation = 'screen';
+  ctx.globalAlpha *= 0.085;
+  ctx.fillStyle = ctx.createPattern(grainTile('mono', 3), 'repeat')!;
+  ctx.fillRect(-w / 2, -h / 2, w, h);
+  ctx.restore();
+  dust(b);
+}
+
+/** Prach, vlásky a jemné rýhy; víc jich je na okraji filmu než v obraze. */
+function dust(b: Brush): void {
+  const { ctx, w, h, u, p, rnd } = b;
+  ctx.save();
+  ctx.lineCap = 'round';
+  const spot = (): P => { const side = Math.floor(rnd() * 4), t = rnd() - 0.5, d = rnd() ** 1.6 * 0.045 * u; return side === 0 ? [t * w, p.y - p.h / 2 + d - 0.012 * u] : side === 1 ? [t * w, p.y + p.h / 2 - d + 0.012 * u] : side === 2 ? [p.x - p.w / 2 + d - 0.01 * u, t * h] : [p.x + p.w / 2 - d + 0.01 * u, t * h]; };
+  for (let i = 0; i < 26; i++) { const [x, y] = spot(), r = u * (0.0006 + rnd() ** 3 * 0.0019); ctx.fillStyle = `rgba(232,222,200,${0.16 + rnd() * 0.34})`; ctx.beginPath(); ctx.ellipse(x, y, r, r * (0.5 + rnd() * 0.5), rnd() * 3, 0, 7); ctx.fill(); }
+  for (let i = 0; i < 3; i++) {
+    const [x, y] = spot(), a = rnd() * 6.28, L = u * (0.018 + rnd() * 0.035), c = (rnd() - 0.5) * L * 1.4;
+    ctx.strokeStyle = `rgba(232,222,200,${0.18 + rnd() * 0.2})`;
+    ctx.lineWidth = u * 0.0011;
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.quadraticCurveTo(x + (Math.cos(a) * L) / 2 - Math.sin(a) * c, y + (Math.sin(a) * L) / 2 + Math.cos(a) * c, x + Math.cos(a) * L, y + Math.sin(a) * L); ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/** Popisek vypálený na film světlem: teplý, kousek rozpitý a nestejně jasný. */
+function print(ctx: Ctx, text: string, x: number, y: number, size: number, color = AMBER, turn = 0, align: CanvasTextAlign = 'left', alpha = 0.86): void {
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(turn);
-  ctx.fillStyle = color;
-  let at = 0;
-  for (const ch of text) {
-    if (DOTS[ch]) DOTS[ch].split(' ').forEach((row, j) => [...row].forEach((v, i) => { if (v === '1') ctx.fillRect(at + i * s, j * s - h / 2, s * 0.86, s * 0.86); }));
-    at += (DOTS[ch] ? 6 : 3.4) * s;
-  }
+  ctx.font = `600 ${size}px "Svenk Grotesk", sans-serif`;
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = align;
+  ctx.fillStyle = ctx.shadowColor = color;
+  ctx.shadowBlur = size * 0.55 * scaleOf(ctx);
+  ctx.globalAlpha *= alpha;
+  ctx.fillText(text, 0, 0);
+  ctx.shadowBlur = 0;
+  ctx.globalAlpha *= 0.4;
+  ctx.fillText(text, size * 0.035, size * 0.03);
   ctx.restore();
-  return at;
 }
-/** Popisek podél horní nebo levé (`-1`) a dolní nebo pravé (`1`) delší strany; `t` 0–1 podél ní, `off` od vnějšího kraje. */
-function edge(b: Brush, text: string, side: -1 | 1, t: number, off: number, size: number, color = AMBER): void {
-  if (b.wide) dots(b.ctx, text, -b.w / 2 + b.w * t, side * (b.h / 2 - off), size, color);
-  else dots(b.ctx, text, side * (b.w / 2 - off), -b.h / 2 + b.h * t, size, color, Math.PI / 2);
+/** Místo na okraji: `side` horní nebo levý (`-1`), dolní nebo pravý (`1`) delší kraj; `t` 0–1 podél něj, `off` od vnější hrany. */
+const onEdge = (b: Brush, side: -1 | 1, t: number, off: number): [number, number, number] => (b.wide
+  ? [-b.w / 2 + b.w * t, side * (b.h / 2 - off), 0] : [side * (b.w / 2 - off), -b.h / 2 + b.h * t, Math.PI / 2]);
+function edge(b: Brush, text: string, side: -1 | 1, t: number, off: number, size: number, color = AMBER, alpha = 0.86): void {
+  const [x, y, turn] = onEdge(b, side, t, off);
+  print(b.ctx, text, x, y, size, color, turn, 'left', alpha);
 }
-/** Trojúhelníček u čísla políčka. */
-function arrow(b: Brush, side: -1 | 1, t: number, off: number, s: number): void {
-  const { ctx } = b;
+/** Trojúhelníček a proužkový kód, podle kterých film čte vyvolávací stroj. */
+function marks(b: Brush, x: number, y: number, turn: number, s: number, bars: number, color = AMBER): void {
+  const { ctx, rnd } = b;
   ctx.save();
-  if (b.wide) ctx.translate(-b.w / 2 + b.w * t, side * (b.h / 2 - off)); else { ctx.translate(side * (b.w / 2 - off), -b.h / 2 + b.h * t); ctx.rotate(Math.PI / 2); }
-  ctx.fillStyle = AMBER;
-  ctx.beginPath(); ctx.moveTo(0, -s / 2); ctx.lineTo(s * 0.8, 0); ctx.lineTo(0, s / 2); ctx.fill();
+  ctx.translate(x, y);
+  ctx.rotate(turn);
+  ctx.fillStyle = ctx.shadowColor = color;
+  ctx.shadowBlur = s * 0.4 * scaleOf(ctx);
+  ctx.globalAlpha *= 0.8;
+  if (!bars) { ctx.beginPath(); ctx.moveTo(0, -s * 0.42); ctx.lineTo(s * 0.72, 0); ctx.lineTo(0, s * 0.42); ctx.closePath(); ctx.fill(); }
+  for (let i = 0, at = 0; i < bars; i++) { const wd = s * (rnd() < 0.4 ? 0.3 : 0.14); ctx.fillRect(at, -s * 0.38, wd, s * 0.76); at += wd + s * (rnd() < 0.35 ? 0.3 : 0.15); }
   ctx.restore();
 }
-/** Čárka světla, která se na okraj dostala náhodou. */
-function spark(b: Brush, x: number, y: number, len: number, color: string): void {
-  const { ctx, u, rnd } = b;
-  ctx.strokeStyle = color;
-  ctx.lineCap = ctx.lineJoin = 'round';
-  ctx.lineWidth = u * 0.0028;
-  ctx.beginPath();
-  ctx.moveTo(x, y);
-  for (let i = 1; i <= 5; i++) ctx.lineTo(x + (len * i) / 5, y + (rnd() - 0.4) * u * 0.007);
-  ctx.stroke();
+/** Slabé prosvícení v rohu, jaké dělá netěsný foťák. */
+function glow(b: Brush, x: number, y: number, R: number, a: number): void {
+  const { ctx, w, h } = b, g = ctx.createRadialGradient(x, y, 0, x, y, R);
+  g.addColorStop(0, `rgba(255,150,70,${a})`); g.addColorStop(0.4, `rgba(226,78,36,${a * 0.42})`); g.addColorStop(1, 'rgba(200,50,30,0)');
+  ctx.save();
+  ctx.globalCompositeOperation = 'screen';
+  ctx.beginPath(); ctx.rect(-w / 2, -h / 2, w, h); ctx.clip();
+  ctx.fillStyle = g; ctx.fillRect(-w / 2, -h / 2, w, h);
+  ctx.restore();
 }
 
 export const FRAMES: FrameDef[] = [
   // ---------- film ----------
-  { id: 'stredni', name: 'Středoformát', group: 'film', inset: () => ({ t: 0.019, r: 0.021, b: 0.024, l: 0.015 }), draw(b) {
-    const { ctx, w, h, u, p, rnd, n } = b, k = (h - p.h) / u / 0.043, c = 0.012 * u * k;
-    border(b, BLACK, (x) => trace(x, rough(-w / 2, -h / 2, w, h, 0.0052 * u * k, rnd, c)));
-    const base = p.y + p.h / 2, deep = h / 2 - base, right = p.x + p.w / 2;
-    // dvojitá linka vpravo a popisek na spodním okraji
-    ctx.strokeStyle = 'rgba(190,190,196,.5)';
-    ctx.lineWidth = Math.max(0.8, u * 0.0012);
-    ctx.beginPath(); ctx.moveTo(right + (w / 2 - right) * 0.72, -h / 2 + c * 2); ctx.lineTo(right + (w / 2 - right) * 0.72, h / 2 - deep); ctx.stroke();
-    ctx.strokeStyle = 'rgba(40,110,190,.85)';
-    ctx.lineWidth = u * 0.0026;
-    ctx.beginPath(); ctx.moveTo(right + (w / 2 - right) * 0.8, h * 0.02); ctx.quadraticCurveTo(right + (w / 2 - right) * 0.25, h * 0.045, right + (w / 2 - right) * 0.7, h * 0.075); ctx.stroke();
-    const size = deep * 0.62, y = base + deep * 0.52, tag = deep * 1.7;
-    ctx.fillStyle = AMBER;
-    ctx.beginPath(); ctx.roundRect(w / 2 - tag, base + deep * 0.2, tag - deep * 0.06, deep * 0.66, [0, deep * 0.3, deep * 0.3, 0]); ctx.fill();
-    const mark = `160  ${n}A`, len = dotsWidth(mark, size);
-    dots(ctx, mark, w / 2 - tag - deep * 0.8 - len, y, size, AMBER);
-    dots(ctx, `${n}`, -w * 0.37, y + deep * 0.28, size, 'rgba(244,122,28,.55)');
-    spark(b, w / 2 - tag - deep * 2.4 - len, y - deep * 0.1, deep * 4, '#EFF0B0');
-    for (let i = 0; i < 16; i++) { ctx.fillStyle = ['#F2E14C', '#5CC8E8', '#E8622A', '#7BE07A', '#FFFFFF'][Math.floor(rnd() * 5)]; ctx.fillRect(-w * 0.2 + rnd() * w * 0.12, y + (rnd() - 0.3) * deep * 0.6, deep * 0.12, deep * 0.12); }
+  { id: 'stredni', name: 'Středoformát', group: 'film', inset: () => ({ t: 0.026, r: 0.024, b: 0.036, l: 0.022 }), draw(b) {
+    const { w, h, u, p, n } = b, deep = h / 2 - (p.y + p.h / 2), y = h / 2 - deep * 0.47, s = deep * 0.52, right = p.x + p.w / 2;
+    film(b, { r: 0.012 });
+    print(b.ctx, `${n}`, -w * 0.34, y, s);
+    marks(b, -w * 0.05, y, 0, s, 9, RUST);
+    marks(b, right - s * 3.4, y, 0, s, 0);
+    print(b.ctx, `${n}A`, right - s * 2.3, y, s);
+    glow(b, w / 2, h / 2, u * 0.3, 0.42);
   } },
-  { id: 'policko', name: 'Políčko', group: 'film', inset: () => ({ t: 0.024, r: 0.007, b: 0.016, l: 0.017 }), draw(b) {
-    const { ctx, w, h, u, p, rnd, n } = b, k = (h - p.h) / u / 0.04, dark = '#0A1509', top = 0.024 * u * k, low = 0.016 * u * k;
-    border(b, dark, (x) => trace(x, rough(-w / 2, -h / 2, w, h, 0.0022 * u * k, rnd, 0.006 * u)), (x) => x.roundRect(p.x - p.w / 2 + 0.6, p.y - p.h / 2 + 0.6, p.w - 1.2, p.h - 1.2, [0.014 * u, 0.018 * u, 0.004 * u, 0.004 * u]));
+  { id: 'policko', name: 'Políčko', group: 'film', inset: () => ({ t: 0.03, r: 0.013, b: 0.023, l: 0.02 }), draw(b) {
+    const { ctx, w, h, u, p, n } = b, top = p.y - p.h / 2 + h / 2, low = h / 2 - (p.y + p.h / 2);
+    film(b, { colors: ['#16190F', '#0B0F09'], r: 0.015, fog: 'rgba(92,90,44,.22)' });
     // popisky jsou na kraji uříznuté, jako když se políčko vystřihne z pásu
     ctx.save();
     ctx.beginPath(); ctx.rect(-w / 2, -h / 2, w, h); ctx.clip();
-    dots(ctx, `${n}    160    ${n}A`, -w * 0.44, -h / 2 + top * 0.16, top * 0.8, '#D8571F');
-    dots(ctx, `${n}`, -w * 0.38, h / 2 - low * 0.1, low * 1.1, '#E9E4D4');
-    dots(ctx, `${n}A`, -w * 0.1, h / 2 - low * 0.02, low * 1.1, 'rgba(233,228,212,.8)');
+    print(ctx, `${n}      160      ${n}A`, -w * 0.42, -h / 2 + top * 0.24, top * 0.72, RUST);
+    print(ctx, `${n}`, -w * 0.37, h / 2 - low * 0.2, low * 0.95, CREAM, 0, 'left', 0.7);
     ctx.restore();
-    ctx.fillStyle = '#C9763A';
-    ctx.fillRect(w * 0.27, h / 2 - low * 0.62, w * 0.22, low * 0.3);
+    glow(b, -w / 2, h * 0.36, u * 0.24, 0.26);
   } },
-  { id: 'okraj', name: 'Okraj filmu', group: 'film', inset: (x) => sides(x, 0.056, 0.022), draw(b) {
-    const { u, rnd, w, h } = b, k = ((b.wide ? b.h - b.p.h : b.w - b.p.w) / u) / 0.112;
-    border(b, BLACK, (x) => trace(x, rough(-w / 2, -h / 2, w, h, 0.003 * u * k, rnd, 0.006 * u)));
-    edge(b, '400', -1, 0.08, 0.029 * u * k, 0.024 * u * k);
-    edge(b, '7', -1, 0.82, 0.029 * u * k, 0.03 * u * k);
-    arrow(b, 1, 0.12, 0.029 * u * k, 0.022 * u * k);
-    edge(b, '7A', 1, 0.16, 0.029 * u * k, 0.03 * u * k);
-    edge(b, '160 23', 1, 0.6, 0.029 * u * k, 0.02 * u * k, 'rgba(244,122,28,.7)');
+  { id: 'okraj', name: 'Okraj filmu', group: 'film', inset: (x) => sides(x, 0.064, 0.028), draw(b) {
+    const { u, w, h, p, n } = b, k = ((b.wide ? h - p.h : w - p.w) / u) / 0.128, o = 0.033 * u * k, s = 0.028 * u * k;
+    film(b, { r: 0.01 });
+    edge(b, '400', -1, 0.09, o, s * 0.86, RUST);
+    edge(b, `${n}`, -1, 0.8, o, s);
+    marks(b, ...onEdge(b, 1, 0.12, o), s * 0.9, 0);
+    edge(b, `${n}A`, 1, 0.155, o, s);
+    marks(b, ...onEdge(b, 1, 0.6, o), s * 0.8, 14, RUST);
   } },
-  { id: 'tenky', name: 'Tenký negativ', group: 'film', inset: () => ({ t: 0.017, r: 0.017, b: 0.04, l: 0.017 }), draw(b) {
-    const { ctx, h, u, p, n } = b, k = (h - p.h) / u / 0.057, deep = h / 2 - (p.y + p.h / 2), y = h / 2 - deep / 2, s = 0.0145 * u * k;
-    border(b, '#0D0C0D', box(b, 0.012 * u), inner(p, 0.016 * u));
-    dots(ctx, '160', p.x - p.w / 2 + 0.012 * u, y, s, 'rgba(255,170,96,.92)');
-    dots(ctx, `${n}`, 0, y, s, 'rgba(255,170,96,.92)');
-    dots(ctx, `${n}A`, p.x + p.w / 2 - 0.066 * u * k, y, s, 'rgba(255,170,96,.92)');
+  { id: 'tenky', name: 'Tenký negativ', group: 'film', inset: () => ({ t: 0.019, r: 0.019, b: 0.042, l: 0.019 }), draw(b) {
+    const { ctx, h, u, p, n } = b, deep = h / 2 - (p.y + p.h / 2), y = h / 2 - deep * 0.48, s = deep * 0.44, l = p.x - p.w / 2, r = p.x + p.w / 2;
+    film(b, { r: 0.018, amp: 0.0016, outer: box(b, 0.012 * u) });
+    print(ctx, '160', l + s * 0.6, y, s, CREAM, 0, 'left', 0.62);
+    print(ctx, `${n}`, p.x, y, s, AMBER, 0, 'center');
+    print(ctx, `${n}A`, r - s * 0.6, y, s, CREAM, 0, 'right', 0.62);
   } },
-  { id: 'prosvit', name: 'Prosvícený okraj', group: 'film', inset: () => ({ t: 0.016, r: 0.016, b: 0.016, l: 0.016 }), draw(b) {
-    const { ctx, w, h, u, p, rnd } = b;
+  { id: 'prosvit', name: 'Prosvícený okraj', group: 'film', inset: () => ({ t: 0.02, r: 0.02, b: 0.02, l: 0.02 }), draw(b) {
+    const { ctx, w, h, p, rnd } = b;
     // světlo pronikne k filmu u jednoho kraje a zapálí ho do oranžova
     ctx.save();
     ctx.beginPath(); hole(ctx, p, 0); ctx.clip();
     ctx.globalCompositeOperation = 'screen';
-    const side = rnd() < 0.5 ? -1 : 1, e = (side * w) / 2, g = ctx.createLinearGradient(e, 0, e - side * 0.3 * w, 0);
-    g.addColorStop(0, 'rgba(255,214,150,.95)'); g.addColorStop(0.12, 'rgba(255,126,48,.8)'); g.addColorStop(0.45, 'rgba(226,58,40,.3)'); g.addColorStop(1, 'rgba(200,40,40,0)');
+    const side = rnd() < 0.5 ? -1 : 1, e = (side * w) / 2, g = ctx.createLinearGradient(e, 0, e - side * 0.34 * w, 0);
+    g.addColorStop(0, 'rgba(255,206,140,.9)'); g.addColorStop(0.14, 'rgba(250,126,52,.68)'); g.addColorStop(0.45, 'rgba(214,60,38,.24)'); g.addColorStop(1, 'rgba(190,40,36,0)');
     ctx.fillStyle = g; ctx.fillRect(-w / 2, -h / 2, w, h);
     const y = (rnd() - 0.5) * h * 0.7, r = ctx.createRadialGradient(e, y, 0, e, y, h * 0.42);
-    r.addColorStop(0, 'rgba(255,196,110,.7)'); r.addColorStop(0.4, 'rgba(255,110,50,.28)'); r.addColorStop(1, 'rgba(255,90,40,0)');
+    r.addColorStop(0, 'rgba(255,196,110,.62)'); r.addColorStop(0.4, 'rgba(255,110,50,.24)'); r.addColorStop(1, 'rgba(255,90,40,0)');
     ctx.fillStyle = r; ctx.fillRect(-w / 2, -h / 2, w, h);
     ctx.restore();
-    border(b, '#0D0B0A', (x) => trace(x, rough(-w / 2, -h / 2, w, h, 0.0032 * u, rnd, 0.008 * u)), inner(p, 0.01 * u));
+    film(b, { r: 0.012, fog: 'rgba(180,82,34,.4)' });
+    glow(b, e, y, h * 0.4, 0.34);
   } },
   { id: 'okno', name: 'Filmové okno', group: 'film', inset: () => ({ t: 0.1, b: 0.1, l: 0, r: 0 }), draw(b) {
-    const { ctx, w, h, u, p, n } = b, k = (h - p.h) / u / 0.2, s = 0.017 * u * k;
-    border(b, '#0B0A0B', box(b), (c) => c.rect(p.x - p.w / 2 - 2, p.y - p.h / 2 + 0.6, p.w + 4, p.h - 1.2));
-    ctx.fillStyle = 'rgba(236,230,220,.72)';
-    ctx.font = `600 ${s}px "Svenk Grotesk", sans-serif`;
-    ctx.textBaseline = 'middle';
-    ctx.textAlign = 'left'; ctx.fillText(`${n}A`, -w / 2 + 0.04 * u, h / 2 - 0.05 * u * k);
-    ctx.textAlign = 'right'; ctx.fillText(`ZÁBĚR ${n}`, w / 2 - 0.04 * u, h / 2 - 0.05 * u * k);
+    const { ctx, w, h, u, p, n } = b, k = (h - p.h) / u / 0.2, s = 0.019 * u * k, y = h / 2 - 0.05 * u * k;
+    film({ ...b, p: { ...p, w: p.w + 0.08 * u } }, { r: 0.004, amp: 0.0012 });
+    print(ctx, `${n}A`, -w / 2 + 0.04 * u, y, s, CREAM, 0, 'left', 0.66);
+    print(ctx, `ZÁBĚR ${n}`, w / 2 - 0.04 * u, y, s, CREAM, 0, 'right', 0.66);
   } },
-  { id: 'plochy', name: 'Plochý film', group: 'film', inset: () => even(0.036), draw(b) {
-    const { ctx, w, h, u, p, n: nr } = b, k = (h - p.h) / u / 0.072, n = 0.02 * u * k;
-    border(b, BLACK, (x) => {
-      // zářezy v rohu, podle kterých se film pozná potmě
-      const cut = (cx: number) => { x.lineTo(cx - n * 0.7, -h / 2); x.lineTo(cx - n * 0.35, -h / 2 + n * 0.8); x.lineTo(cx + n * 0.35, -h / 2 + n * 0.8); x.lineTo(cx + n * 0.7, -h / 2); };
-      x.moveTo(-w / 2, -h / 2);
-      for (const q of [6.4, 4.2, 2.6]) cut(w / 2 - n * q);
-      x.lineTo(w / 2, -h / 2); x.lineTo(w / 2, h / 2); x.lineTo(-w / 2, h / 2); x.closePath();
-    }, (x) => x.roundRect(p.x - p.w / 2 + 0.6, p.y - p.h / 2 + 0.6, p.w - 1.2, p.h - 1.2, 0.006 * u));
-    dots(ctx, `4  ${nr}`, -w / 2 + n * 1.4, h / 2 - 0.018 * u * k, 0.014 * u * k, 'rgba(244,122,28,.8)');
+  { id: 'plochy', name: 'Plochý film', group: 'film', inset: () => even(0.038), draw(b) {
+    const { ctx, w, h, u, p, n: nr } = b, k = (h - p.h) / u / 0.076, n = 0.017 * u * k;
+    // zářezy v rohu, podle kterých se film pozná potmě
+    film(b, { r: 0.009, outer: (x) => { x.moveTo(-w / 2, -h / 2); for (const q of [6.6, 4.4, 2.8]) { const c = w / 2 - n * q; x.lineTo(c - n * 0.55, -h / 2); x.quadraticCurveTo(c, -h / 2 + n * 1.35, c + n * 0.55, -h / 2); } x.lineTo(w / 2, -h / 2); x.lineTo(w / 2, h / 2); x.lineTo(-w / 2, h / 2); x.closePath(); } });
+    print(ctx, `4   ${nr}`, -w / 2 + n * 1.6, h / 2 - 0.019 * u * k, 0.018 * u * k, AMBER, 0, 'left', 0.7);
   } },
   { id: 'archiv', name: 'Archivní arch', group: 'film', inset: (x) => (x ? { t: 0.1, b: 0.1, l: 0.035, r: 0.035 } : { t: 0.035, b: 0.035, l: 0.086, r: 0.081 }), draw(b) {
     const { ctx, w, h, u, p, n } = b, k = ((b.wide ? h - p.h : w - p.w) / u) / (b.wide ? 0.2 : 0.167), s = 0.036 * u * k;
-    border(b, '#0B0A0B', box(b));
+    film(b, { colors: ['#141110', '#0B0A0A'], r: 0.006, amp: 0.0014, fog: 'rgba(110,84,62,.2)' });
     ctx.save();
     if (b.wide) ctx.rotate(-Math.PI / 2);
     // nápisy běží podél delších stran, čtou se shora dolů
     const W = b.wide ? h : w, H = b.wide ? w : h, side = (W - (b.wide ? p.h : p.w)) / 4;
-    ctx.fillStyle = 'rgba(214,210,202,.86)';
-    ctx.font = `600 ${s}px "Svenk Grotesk", sans-serif`;
-    ctx.textBaseline = 'middle';
-    const put = (t: string, x: number, y: number) => { ctx.save(); ctx.translate(x, y); ctx.rotate(Math.PI / 2); ctx.textAlign = 'left'; ctx.fillText(t, 0, 0); ctx.restore(); };
-    put(String(n), -W / 2 + side, -H * 0.38);
-    put(`${n}A`, -W / 2 + side, H * 0.31);
-    ctx.strokeStyle = 'rgba(214,210,202,.86)';
+    for (const [t, at] of [[`${n}`, -0.38], [`${n}A`, 0.31]] as const) print(ctx, t, -W / 2 + side, H * at, s, CREAM, Math.PI / 2, 'left', 0.72);
+    ctx.strokeStyle = 'rgba(230,220,198,.62)';
     ctx.lineWidth = Math.max(0.8, 0.0045 * u);
     ctx.beginPath(); ctx.moveTo(-W / 2 + side - s * 0.42, H * 0.2); ctx.lineTo(-W / 2 + side + s * 0.42, H * 0.2); ctx.lineTo(-W / 2 + side, H * 0.27); ctx.closePath(); ctx.stroke();
     ctx.restore();
   } },
   // ---------- temná komora ----------
-  { id: 'hruby', name: 'Hrubý okraj', group: 'komora', inset: () => even(0.026), draw(b) {
-    const { w, h, u, p, rnd } = b, k = (h - p.h) / u / 0.052, d = 0.009 * u * k;
-    border(b, BLACK, (x) => trace(x, rough(-w / 2, -h / 2, w, h, 0.012 * u * k, rnd)), (x) => trace(x, rough(p.x - p.w / 2 + d, p.y - p.h / 2 + d, p.w - 2 * d, p.h - 2 * d, 0.007 * u * k, rnd)));
+  { id: 'hruby', name: 'Hrubý okraj', group: 'komora', inset: () => even(0.032), draw(b) {
+    const { w, h, u, p, rnd } = b, k = (h - p.h) / u / 0.064, a = 0.011 * u * k, edgeLine = contour(-w / 2 + a, -h / 2 + a, w - 2 * a, h - 2 * a, 0.008 * u, a, rnd, 0);
+    film(b, { r: 0.01, amp: 0.008 * k, outer: (x) => trace(x, edgeLine) });
   } },
   { id: 'siroky', name: 'Široký bílý', group: 'komora', inset: () => even(0.1), draw(b) { border(b, '#FEFDFB', box(b)); } },
   { id: 'kremovy', name: 'Krémová fotka', group: 'komora', inset: () => even(0.042), draw(b) {

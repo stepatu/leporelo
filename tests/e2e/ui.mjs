@@ -332,6 +332,19 @@ export async function editing(browser, base, device, check, { goOffline }) {
   let sb = await page.locator('.sheet-in').boundingBox();
   await pull({ x: 150, y: sb.y + 30 }, 40, 150);
   check('krátké stažení okno nezavře', await isOpen() === 1 && Math.abs((await page.locator('.sheet-in').boundingBox()).y - sb.y) < 2);
+  // iPhone hlásí i pohyb o jediný bod; klepnutí se tím nesmí ztratit ani zdvojit
+  const shaky = (dy) => page.evaluate((dy) => {
+    const b = document.querySelector('.sheet .layer-pick, .sheet .sheet-body button'), r = b.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
+    let n = 0;
+    const count = (e) => { n++; e.stopPropagation(); };
+    b.addEventListener('click', count, { capture: true });
+    const at = (type, d) => { const t = new Touch({ identifier: 1, target: b, clientX: x, clientY: y + d }); b.dispatchEvent(new TouchEvent(type, { touches: type === 'touchend' ? [] : [t], changedTouches: [t], bubbles: true, cancelable: true })); };
+    at('touchstart', 0); at('touchmove', dy / 2); at('touchmove', dy); at('touchend', dy);
+    b.removeEventListener('click', count, { capture: true });
+    return n;
+  }, dy);
+  check('klepnutí s roztřeseným prstem tlačítko zmáčkne právě jednou', await shaky(1) === 1 && await shaky(6) === 1 && await shaky(40) === 0);
+  await page.waitForTimeout(350);
   await pull({ x: 150, y: sb.y + 30 }, 200, 150);
   check('okno jde zavřít stažením za hlavičku', await isOpen() === 0);
   await tool('Rozvržení');
@@ -357,6 +370,7 @@ export async function editing(browser, base, device, check, { goOffline }) {
   await T.tap(20, 200);
   check('hláška zmizí s prvním dotykem', await page.locator('.toast').count() === 0);
   await tool('Pozadí');
+  await page.locator('.tab', { hasText: /^Barva$/ }).click();
   await page.getByLabel('Máta').click();
   check('barva pozadí', (await doc()).bg === '#A9D3C8');
   await tool('Vrstvy');
@@ -400,19 +414,20 @@ export async function editing(browser, base, device, check, { goOffline }) {
   await page.locator('.btn', { hasText: 'Vytvořit' }).click();
   await page.waitForSelector('.thumbs', { timeout: 20000 });
   check('maximální rozlišení', await dims() === '2160×3840', await dims());
-  await page.locator('.link', { hasText: 'Změnit nastavení' }).click();
+  await page.locator('.link', { hasText: 'Změnit' }).click();
   await page.locator('.size-card').nth(1).click();
   await page.locator('.btn', { hasText: 'Vytvořit' }).click();
   await page.waitForSelector('.thumbs', { timeout: 20000 });
   const size = await page.locator('.thumbs img').first().evaluate(async (i) => { await i.decode(); return `${i.naturalWidth}×${i.naturalHeight}`; });
   check('export v rozměru formátu', size === '1080×1920', size);
   await page.waitForTimeout(5300); // čerstvé klepnutí mezitím vyprší, jako u pomalejšího telefonu
+  check('uložení a sdílení jsou zvlášť', (await page.locator('.export-go .btn').allTextContents()).join() === 'Uložit do Fotek,Sdílet');
   await page.locator('.btn', { hasText: 'Uložit do Fotek' }).click();
   const shared = await page.evaluate(() => window.shared);
   check('sdílení souborů z klepnutí', shared.length === d.frames && shared.every((f) => f.type === 'image/jpeg' && f.size > 5000), shared.map((f) => f.name).join(', '));
   const got = [];
   page.on('download', (x) => got.push(x.suggestedFilename()));
-  await page.locator('.btn', { hasText: 'Stáhnout JPG' }).click();
+  await page.locator('.link-wide', { hasText: 'Stáhnout do Souborů' }).click();
   await page.waitForTimeout(d.frames * 400 + 300);
   check('záložní stažení', got.length === d.frames && got[0].endsWith('-01.jpg'));
   await page.getByLabel('Zavřít', { exact: true }).click();

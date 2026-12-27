@@ -9,7 +9,7 @@ import { drawDate, drawFrame, edgeAround, paneOf } from './frames';
 import { cssFont, fontDef } from './fonts';
 import { layoutText } from './text';
 import { dark, TINTS } from './theme';
-import { coverScale, frameH, FRAME_W, isDark, type Doc, type Layer, type PhotoLayer, type ShapeLayer, type TextLayer } from './model';
+import { coverScale, fixed, frameH, FRAME_W, isDark, type Doc, type Layer, type PhotoLayer, type ShapeLayer, type TextLayer } from './model';
 
 /** Obrázek videa se kreslí sám, protože zná své otočení. */
 export interface Frame { draw(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number): void }
@@ -100,7 +100,7 @@ function drawPhoto(ctx: Ctx, l: PhotoLayer, pic: Pic, slots: boolean, flat?: Fla
   }
   const inPane = (draw: () => void) => { ctx.save(); if (p) ctx.translate(p.x, p.y); draw(); ctx.restore(); };
   // v náhledu by mezi těsnými poli mřížky prosvítalo pozadí; v exportu jsou hrany na celých pixelech
-  const bleed = l.grid && !l.r && !p && k !== 1 ? 0.6 / k : 0;
+  const bleed = fixed(l) && !l.r && !p && k !== 1 ? 0.6 / k : 0;
   if (empty || (!pic && !flat)) {
     inPane(() => {
       maskPath(ctx, box, bleed);

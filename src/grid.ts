@@ -1,7 +1,7 @@
 /** Rozvržení fotek na snímku: strom řádků a sloupců. Čisté funkce bez DOM. */
 import type { Box } from './geometry';
 import {
-  clampCrop, frameH, FRAME_W, uid, type Doc, type Grid, type Layer, type PhotoLayer, type Tree,
+  clampCrop, fixed, frameH, FRAME_W, putPhoto, uid, type Doc, type Grid, type Layer, type PhotoLayer, type Tree,
 } from './model';
 import { TINTS } from './theme';
 
@@ -223,12 +223,30 @@ export function syncGrids(doc: Doc): Doc {
   const layers = doc.layers.map((l): Layer => {
     if (l.type !== 'photo') return l;
     const p = place.get(l.id);
+    if (l.back) return fillFrame(doc, l);
     if (!p) return l.grid ? { ...l, grid: undefined } : l;
     const w = Math.max(1, p.b.r - p.b.l), h = Math.max(1, p.b.b - p.b.t), x = (p.b.l + p.b.r) / 2, y = (p.b.t + p.b.b) / 2;
     if (l.x === x && l.y === y && l.w === w && l.h === h && l.grid === p.grid && !l.rot) return l;
     return clampCrop({ ...l, x, y, w, h, rot: 0, grid: p.grid });
   });
-  return { ...doc, grids, layers };
+  // pozadí je vždy úplně vespod
+  const back = layers.filter((l) => l.type === 'photo' && l.back), under = back.every((l, i) => layers[i] === l);
+  return { ...doc, grids, layers: under ? layers : [...back, ...layers.filter((l) => !back.includes(l))] };
+}
+
+function fillFrame(doc: Doc, l: PhotoLayer): PhotoLayer {
+  const f = Math.min(doc.frames - 1, Math.max(0, Math.floor(l.x / FRAME_W))), box = { x: (f + 0.5) * FRAME_W, y: frameH(doc.ratio) / 2, w: FRAME_W, h: frameH(doc.ratio), rot: 0 };
+  return l.x === box.x && l.y === box.y && l.w === box.w && l.h === box.h && !l.rot && !l.grid ? l : clampCrop({ ...l, ...box, grid: undefined });
+}
+
+export const backAt = (doc: Doc, frame: number): PhotoLayer | undefined =>
+  doc.layers.find((l): l is PhotoLayer => l.type === 'photo' && !!l.back && Math.floor(l.x / FRAME_W) === frame);
+
+/** Dá fotku na pozadí snímku, nebo vymění tu, která tam už je; vzhled pozadí zůstane. */
+export function setBack(doc: Doc, frame: number, p: PhotoLayer): Doc {
+  const old = backAt(doc, frame);
+  if (old) return { ...doc, layers: doc.layers.map((l) => (l === old ? clampCrop(putPhoto(old, p)) : l)) };
+  return syncGrids({ ...doc, layers: [{ ...p, back: true, x: (frame + 0.5) * FRAME_W }, ...doc.layers] });
 }
 
 export const setGrid = (doc: Doc, g: Grid): Doc =>
@@ -245,7 +263,7 @@ export function framePhotos(doc: Doc, frame: number): PhotoLayer[] {
   const g = gridAt(doc, frame), order = g ? leaves(g.tree) : [];
   const rank = (l: PhotoLayer) => { const i = order.indexOf(l.id); return i < 0 ? 1e6 + l.y * 10 + l.x / 100 : i; };
   return doc.layers
-    .filter((l): l is PhotoLayer => l.type === 'photo' && !!l.asset && frameOf(doc, l) === frame && (!!l.grid || l.w <= FRAME_W * 1.15))
+    .filter((l): l is PhotoLayer => l.type === 'photo' && !!l.asset && !l.back && frameOf(doc, l) === frame && (!!l.grid || l.w <= FRAME_W * 1.15))
     .sort((a, b) => rank(a) - rank(b));
 }
 
@@ -278,7 +296,7 @@ export function layoutFrame(doc: Doc, frame: number, photos: PhotoLayer[], src?:
   const rest = doc.layers.filter((l) => !gone.has(l.id));
   // mřížky leží pod texty a volnými fotkami
   let at = 0;
-  rest.forEach((l, i) => { if (l.type === 'photo' && l.grid) at = i + 1; });
+  rest.forEach((l, i) => { if (fixed(l)) at = i + 1; });
   const fresh = cells.map((c): PhotoLayer => ({ ...c, grid: g.id, rot: 0, mask: 'rect' }));
   return setGrid({ ...doc, layers: [...rest.slice(0, at), ...fresh, ...rest.slice(at)] }, g);
 }
@@ -286,6 +304,12 @@ export function layoutFrame(doc: Doc, frame: number, photos: PhotoLayer[], src?:
 /** Prohodí dvě fotky mezi poli, klidně i na různých snímcích. */
 export function swapCells(doc: Doc, a: string, b: string): Doc {
   if (a === b) return doc;
+  const A = doc.layers.find((l) => l.id === a), B = doc.layers.find((l) => l.id === b);
+  if (A?.type === 'photo' && B?.type === 'photo' && (A.back || B.back)) {
+    // pozadí nemá místo v mřížce, proto se prohodí jen obsah i se vzhledem
+    const into = (to: PhotoLayer, from: PhotoLayer): PhotoLayer => clampCrop({ ...from, id: to.id, x: to.x, y: to.y, w: to.w, h: to.h, rot: 0, grid: to.grid, back: to.back, mask: to.mask, r: to.r, cx: 0, cy: 0, cz: 1 });
+    return { ...doc, layers: doc.layers.map((l) => (l === A ? into(A, B) : l === B ? into(B, A) : l)) };
+  }
   const flip = (id: string) => (id === a ? b : id === b ? a : id);
   return syncGrids({ ...doc, grids: doc.grids.map((g) => ({ ...g, tree: mapLeaves(g.tree, flip) })) });
 }
@@ -297,7 +321,7 @@ export function release(doc: Doc, id: string): Doc {
   if (!l || l.type !== 'photo') return doc;
   const rest = doc.layers.filter((x) => x.id !== id);
   let at = 0;
-  rest.forEach((x, i) => { if (x.type === 'photo' && x.grid) at = i + 1; });
-  const free = { ...l, grid: undefined, ...(l.w > FRAME_W * 0.9 && l.h > frameH(doc.ratio) * 0.9 ? {} : { w: l.w * 1.06, h: l.h * 1.06 }) };
+  rest.forEach((x, i) => { if (fixed(x)) at = i + 1; });
+  const free = { ...l, grid: undefined, back: undefined, ...(l.back ? { w: l.w * 0.72, h: l.h * 0.72 } : l.w > FRAME_W * 0.9 && l.h > frameH(doc.ratio) * 0.9 ? {} : { w: l.w * 1.06, h: l.h * 1.06 }) };
   return syncGrids({ ...doc, grids, layers: [...rest.slice(0, at), free, ...rest.slice(at)] });
 }

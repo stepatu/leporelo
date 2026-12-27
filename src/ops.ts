@@ -5,7 +5,7 @@ import type { FontId } from './model';
 import { boundsOf } from './geometry';
 import { frameOf, gridAt, layoutFrame, mapLeaves, shape, syncGrids } from './grid';
 import {
-  clamp, clampCrop, frameH, FRAME_W, MAX_FRAMES, MIN_FRAMES, stripW, uid, type Doc, type Grid, type Layer, type PhotoLayer, type Ratio,
+  clamp, clampCrop, fixed, frameH, FRAME_W, MAX_FRAMES, MIN_FRAMES, stripW, uid, type Doc, type Grid, type Layer, type PhotoLayer, type Ratio,
 } from './model';
 
 /** Projekty uložené starší verzí nemají mřížky a filtry mají zapsané v úpravách; písmo Mříž už není. */
@@ -29,9 +29,9 @@ export function duplicateLayer(doc: Doc, id: string): { doc: Doc; id: string } |
   const src = doc.layers[i];
   const copy: Layer = {
     ...src, id: uid(), x: clamp(src.x + 60, 0, stripW(doc)), y: clamp(src.y + 60, 0, frameH(doc.ratio)),
-    ...(src.type === 'photo' ? { grid: undefined } : {}),
+    ...(src.type === 'photo' ? { grid: undefined, back: undefined, ...(src.back ? { w: src.w * 0.6, h: src.h * 0.6 } : {}) } : {}),
   } as Layer;
-  const inGrid = src.type === 'photo' && src.grid;
+  const inGrid = fixed(src);
   const layers = doc.layers.slice();
   layers.splice(inGrid ? layers.length : i + 1, 0, copy);
   return { doc: { ...doc, layers }, id: copy.id };

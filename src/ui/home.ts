@@ -77,7 +77,7 @@ export async function renderHome(root: HTMLElement, open: (id: string) => void):
 }
 
 function installHint(): HTMLElement {
-  return h('aside', { class: 'hint' }, icon('save'),
+  return h('aside', { class: 'hint' }, icon('share'),
     h('p', null, h('strong', null, 'Nejdřív si appku přidej na plochu. '),
       'V\u00a0Safari otevři Sdílet (v\u00a0novém iOS pod třemi tečkami) a\u00a0zvol Přidat na plochu. Appka na ploše má vlastní úložiště, takže projekty založené tady se do ní nepřenesou.'));
 }

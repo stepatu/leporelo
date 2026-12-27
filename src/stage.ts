@@ -5,7 +5,7 @@ import { dist, hits, mid, normAngle, pinch, rotate, snapAngle, snapAxis, snapMov
 import { measure, moveDivider, setGrid, swapCells, type Divider } from './grid';
 import { paneOf } from './frames';
 import { lightProgress } from './light';
-import { clamp, clampCrop, frameH, FRAME_W, isDark, MAX_FRAMES, resizeBox, scaleLayer, stripW, type Doc, type Grid, type Layer, type PhotoLayer } from './model';
+import { clamp, clampCrop, fixed, frameH, FRAME_W, isDark, MAX_FRAMES, resizeBox, scaleLayer, stripW, type Doc, type Grid, type Layer, type PhotoLayer } from './model';
 import { moveFrame } from './ops';
 import { livePic, phaseOf, sync } from './players';
 import { drawContent, drawLayer, layerBounds, maskPath, sizeOf } from './render';
@@ -248,6 +248,7 @@ export class Stage {
   private handles(l: Layer): Handle[] {
     if (this.ed.crop) return [];
     const doc = this.ed.doc;
+    if (l.type === 'photo' && l.back) return [];
     if (l.type === 'photo' && l.grid) {
       const g = doc.grids.find((x) => x.id === l.grid);
       if (!g) return [];
@@ -312,7 +313,7 @@ export class Stage {
   }
   private cellAt(p: Pt): PhotoLayer | null {
     const l = this.hitLayer(p);
-    return l?.type === 'photo' && l.grid ? l : null;
+    return l && fixed(l) ? l : null;
   }
 
   // ---------- prsty ----------
@@ -359,9 +360,9 @@ export class Stage {
     if (l && this.ed.crop && l.type === 'photo') {
       this.g = { kind: 'crop', a: wa, b: b ? this.toWorld(b) : null, layer: l };
     } else if (b) {
-      this.g = l?.type === 'photo' && l.grid && l.asset
+      this.g = l && fixed(l) && l.asset
         ? { kind: 'crop', a: wa, b: this.toWorld(b), layer: l }
-        : l && !(l.type === 'photo' && l.grid)
+        : l && !fixed(l)
         ? { kind: 'transform', a: wa, b: this.toWorld(b), layer: l }
         : { kind: 'zoom', a, b, view: { ...this.view } };
     } else if (l) {
@@ -370,7 +371,7 @@ export class Stage {
       else if (h) this.g = { kind: 'handle', from: wa, layer: l, h };
       else if (this.tabAt(a) !== null) this.g = { kind: 'page', from: this.tabAt(a)!, to: -1 };
       else if (hits(wa, l, s.w, s.h, min)) {
-        this.g = l.type === 'photo' && l.grid
+        this.g = fixed(l)
           ? l.asset ? { kind: 'crop', a: wa, b: null, layer: l } : { kind: 'pan', x: a.x, y: a.y }
           : { kind: 'move', from: wa, layer: l };
       } else this.g = { kind: 'pan', x: a.x, y: a.y };
@@ -629,7 +630,7 @@ export class Stage {
     const screen = () => ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const pic = (l: Layer) => (l.type === 'photo' && l.asset ? livePic(l) : null);
     const clips: PhotoLayer[] = [];
-    const cell = !!sel && sel.type === 'photo' && !!sel.grid;
+    const cell = !!sel && fixed(sel);
 
     screen();
     ctx.clearRect(0, 0, this.W, this.H);

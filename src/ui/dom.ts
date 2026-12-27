@@ -53,13 +53,16 @@ export function toast(msg: string, opts: { action?: string; onAction?: () => voi
   return { set: (m: string) => { text.textContent = m; }, close };
 }
 
+/** o kolik bodů se smí prst pohnout, aby to bylo pořád klepnutí */
+const SLOP = 10;
+
 /**
  * Zavření panelu tažením dolů. Za hlavičku kdykoli, za obsah jen když je odrolovaný úplně
  * nahoru; jinak by se nedalo rolovat. Rozhoduje se hned při prvním pohybu, protože jakmile
  * iOS začne rolovat, už mu to stránka nevezme.
  */
 function dragToClose(dlg: HTMLDialogElement, panel: HTMLElement, close: () => void, locked: () => boolean): void {
-  let from: { x: number; y: number } | null = null, drag = false, dy = 0, last = { y: 0, t: 0 }, speed = 0;
+  let from: { x: number; y: number } | null = null, drag = false, moved = false, dy = 0, last = { y: 0, t: 0 }, speed = 0, tapped = -1e4;
   const free = (e: TouchEvent) => {
     const el = e.target as HTMLElement;
     if (e.touches.length > 1 || !panel.contains(el) || el.closest('input, textarea, [data-drag]')) return false;
@@ -73,7 +76,7 @@ function dragToClose(dlg: HTMLDialogElement, panel: HTMLElement, close: () => vo
   };
   dlg.addEventListener('touchstart', (e) => {
     from = free(e) ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null;
-    drag = false;
+    drag = moved = false;
     speed = 0;
   }, { passive: true });
   dlg.addEventListener('touchmove', (e) => {
@@ -88,20 +91,31 @@ function dragToClose(dlg: HTMLDialogElement, panel: HTMLElement, close: () => vo
     }
     e.preventDefault();
     if (e.timeStamp > last.t) { speed = (p.clientY - last.y) / (e.timeStamp - last.t); last = { y: p.clientY, t: e.timeStamp }; }
+    // prst se při klepnutí skoro vždy o kousek pohne; dokud je to pár bodů, okno stojí a platí klepnutí
+    if (!moved && Math.hypot(mx, my) <= SLOP) return;
+    moved = true;
     // rozdělaná práce se nedá zavřít omylem, panel jen pruží
-    dy = Math.max(0, my) * (locked() ? 0.18 : 1);
+    dy = Math.max(0, my - SLOP) * (locked() ? 0.18 : 1);
     move(dy);
   }, { passive: false });
   const end = (e: TouchEvent) => {
     if (!drag) return;
     drag = false;
     from = null;
+    if (!moved) {
+      // první pohyb už prohlížeči klepnutí vzal, tak ho dokončíme sami
+      const hit = (e.target as HTMLElement).closest<HTMLElement>('button, a, label, summary');
+      if (e.type === 'touchend' && hit && !hit.matches(':disabled')) { tapped = performance.now(); hit.click(); }
+      return;
+    }
     const flick = speed > 0.5 && e.timeStamp - last.t < 90 && dy > 20;
     if (e.type === 'touchend' && !locked() && (flick || dy > Math.min(140, panel.offsetHeight * 0.3))) {
       move(panel.offsetHeight, 'transform .2s ease-in');
       setTimeout(close, 190);
     } else move(0, 'transform .24s cubic-bezier(.2, .8, .3, 1)');
   };
+  // kdyby prohlížeč klepnutí přece jen poslal, nesmí se tlačítko zmáčknout dvakrát
+  dlg.addEventListener('click', (e) => { if (e.isTrusted && performance.now() - tapped < 500) { e.stopPropagation(); e.preventDefault(); } }, true);
   dlg.addEventListener('touchend', end);
   dlg.addEventListener('touchcancel', end);
 }

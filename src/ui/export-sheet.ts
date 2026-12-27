@@ -132,28 +132,31 @@ export function exportSheet(doc: Doc, name: string, onReel: (r: { sec: number; c
         : h('img', { src: url, alt: `Snímek ${i + 1}`, loading: 'lazy' });
       return h('li', null, pic, one ? null : h('span', null, clip ? `${i + 1} video` : String(i + 1)));
     }));
-    const save = h('button', { type: 'button', class: share ? 'btn btn-wide' : 'btn btn-main btn-big' }, one ? 'Stáhnout video' : clips ? 'Stáhnout soubory' : 'Stáhnout JPG');
+    const save = h('button', { type: 'button', class: share ? 'link link-wide' : 'btn btn-main btn-big' }, share ? 'Stáhnout do Souborů' : one ? 'Stáhnout video' : clips ? 'Stáhnout soubory' : 'Stáhnout JPG');
     save.onclick = async () => {
       save.disabled = true;
       await downloadFiles(files);
       save.disabled = false;
     };
-    const send = share && h('button', {
-      type: 'button', class: 'btn btn-main btn-big',
+    // webová appka smí do Fotek jen přes systémovou nabídku; obě tlačítka ji otevřou, liší se tím, co v ní člověk hledá
+    const offer = (label: string, name: 'save' | 'share', cls: string) => h('button', {
+      type: 'button', class: cls,
       onclick: async () => {
         try { if (await shareFiles(files)) toast('Hotovo'); }
-        catch { toast('Sdílení se nepovedlo. Zkus soubory stáhnout.', { ms: 5000 }); }
+        catch (e) { console.warn(e); toast(`Nabídka se neotevřela (${e instanceof Error ? e.name : 'neznámá chyba'}). Zkus to znovu, nebo dej Stáhnout.`, { ms: 8000 }); }
       },
-    }, icon('save'), 'Uložit do Fotek nebo sdílet');
+    }, icon(name), label);
+    const what = files.length > 1 ? 'Uložit' : files[0].type.startsWith('video/') ? 'Uložit video' : 'Uložit obrázek';
     body.replaceChildren(...[
       h('p', { class: 'lead size-line' }, `${o.w} × ${o.h} px, ${mb.toLocaleString('cs-CZ', { maximumFractionDigits: 1 })} MB${clips || one ? `, hotovo za ${Math.max(1, Math.round((performance.now() - began) / 1000))}\u00a0s` : ''}`,
-        h('button', { type: 'button', class: 'link', onclick: choose }, 'Změnit nastavení')),
+        h('button', { type: 'button', class: 'link', onclick: choose }, 'Změnit')),
       thumbs,
       empty ? h('p', { class: 'note' }, `${plural(empty, 'prázdný rámeček', 'prázdné rámečky', 'prázdných rámečků')} ve výsledku neuvidíš, zůstane po nich pozadí.`) : null,
-      send || save,
-      h('p', { class: 'note' }, one ? 'Hudbu z\u00a0Instagramu přidáš až při nahrávání Reelu.' : share
-        ? `V\u00a0nabídce zvol uložení do Fotek. Na Instagramu je pak vyber v\u00a0pořadí 1–${doc.frames}.`
-        : `Na Instagramu snímky vyber v\u00a0pořadí 1–${doc.frames}.`),
+      share ? h('div', { class: 'export-go' },
+        offer('Uložit do Fotek', 'save', 'btn btn-main btn-big'),
+        h('p', { class: 'note' }, `iPhone otevře nabídku, klepni v\u00a0ní na „${what}“.${files.length > 1 ? ` Na Instagramu je pak vyber v\u00a0pořadí 1–${files.length}.` : ''}${one ? ' Hudbu přidáš až při nahrávání Reelu.' : ''}`),
+        offer('Sdílet', 'share', 'btn btn-wide')) : save,
+      share || files.length < 2 ? null : h('p', { class: 'note' }, `Na Instagramu snímky vyber v\u00a0pořadí 1–${files.length}.`),
       share ? save : null,
     ].filter((n) => n !== null));
   }

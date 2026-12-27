@@ -6,7 +6,7 @@ import { layerPic, preview } from '../assets';
 import type { EditorState } from '../editor-state';
 import { catalog, framePhotos, gridAt, layoutFrame, leaves, MAX_CELLS, parse, sameLayout, setGrid } from '../grid';
 import { drawEffects } from '../effects';
-import { clampCrop, frameH, FRAME_W, MAX_CLIP, type Adjust, type Mask, type PhotoLayer, type VideoClip } from '../model';
+import { clampCrop, fixed, frameH, FRAME_W, MAX_CLIP, type Adjust, type Mask, type PhotoLayer, type VideoClip } from '../model';
 import { seek } from '../players';
 import { layerBounds } from '../render';
 import type { Stage } from '../stage';
@@ -180,7 +180,7 @@ export function styleTray(get: () => PhotoLayer, set: (c: Partial<PhotoLayer>) =
     { id: 'ram', label: 'Okraj', body: () => slider({ label: 'Tloušťka okraje', min: 0, max: 80, commit, get: () => get()?.bw ?? 0, set: (v) => set({ bw: v || undefined }) }) },
     { id: 'barva', label: 'Barva okraje', body: () => colorRow(() => get()?.bc ?? '#FFFFFF', (c) => set({ bc: c, bw: get().bw ?? 14 }), commit) },
     { id: 'rohy', label: 'Rohy', body: () => slider({ label: 'Rohy', min: 0, max: 300, commit, get: () => get()?.r ?? 0, set: (v) => set({ r: v || undefined }) }) },
-    ...(l.grid ? [] : [
+    ...(fixed(l) ? [] : [
       {
         id: 'tvar', label: 'Tvar', body: () => {
           const s = segmented<Mask>('Tvar', [{ v: 'rect', t: 'Obdélník' }, { v: 'circle', t: 'Ovál' }, { v: 'arch', t: 'Oblouk' }], get().mask, (mask) => { set({ mask }); commit(); });
@@ -240,7 +240,7 @@ export function cropTray(get: () => PhotoLayer, patch: (fn: (l: PhotoLayer) => P
   });
   const row = buttonRow([
     // volná fotka se otočí i s rámečkem, v rozvržení jen uvnitř svého pole
-    { icon: 'rotate', label: 'Otočit', run: act((l) => ({ ...l, ct: (l.ct ?? 0) + Q > Math.PI * 1.01 ? (l.ct ?? 0) + Q - 2 * Math.PI : (l.ct ?? 0) + Q, cx: 0, cy: 0, ...(l.grid ? {} : { w: l.h, h: l.w }) })) },
+    { icon: 'rotate', label: 'Otočit', run: act((l) => ({ ...l, ct: (l.ct ?? 0) + Q > Math.PI * 1.01 ? (l.ct ?? 0) + Q - 2 * Math.PI : (l.ct ?? 0) + Q, cx: 0, cy: 0, ...(l.grid || l.back ? {} : { w: l.h, h: l.w }) })) },
     { icon: 'flipX', label: 'Zrcadlit', run: act((l) => ({ ...l, fx: !l.fx })) },
     { icon: 'flipY', label: 'Převrátit', run: act((l) => ({ ...l, fy: !l.fy })) },
     { icon: 'undo', label: 'Vynulovat', run: act((l) => ({ ...l, ct: 0, fx: false, fy: false, cx: 0, cy: 0, cz: 1 })) },
