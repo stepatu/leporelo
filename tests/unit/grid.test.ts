@@ -277,15 +277,18 @@ describe('rámečky k fotkám', () => {
       expect(takenAt(file.slice(0, 60))).toBeUndefined();
     }
     expect(takenAt(new Uint8Array(500))).toBeUndefined();
-    expect(dateText('2026-05-23T14:07', 'dmr', true)).toBe("23 05 '26 14:07");
+    expect(dateText('2026-05-23T14:07', 'dmr', 'after')).toBe("23 05 '26 14:07");
+    expect(dateText('2026-05-23T14:07', 'dmrrrr', 'before')).toBe('14:07   23 05 2026');
+    expect(dateText('2026-05-23', 'dmr', 'before')).toBe("23 05 '26");
     expect(dateText('2026-05-23T14:07', 'dmr')).toBe("23 05 '26");
   });
   it('datum z dřívějška se převede z rámečku na samostatný údaj', () => {
     const d = normalize({ ...emptyDoc('3:4', 1), layers: [{ ...newPhoto('a', 100, 100), frm: { id: 'datum', k: 1, n: 261227 } }] }), l = d.layers[0] as PhotoLayer;
     expect([l.frm, l.date]).toEqual([undefined, '2026-12-27']);
     expect(fontsOf(d)).toEqual(['stroj']);
-    const old = normalize({ ...emptyDoc('3:4', 1), layers: [{ ...newPhoto('a', 100, 100), date: '2026-12-27', dateAs: 'rmd' as never }] }).layers[0] as PhotoLayer;
+    const old = normalize({ ...emptyDoc('3:4', 1), layers: [{ ...newPhoto('a', 100, 100), date: '2026-12-27', dateAs: 'rmd' as never, clock: true as never }] }).layers[0] as PhotoLayer;
     expect(dateText(old.date!, old.dateAs)).toBe("27 12 '26");
+    expect(old.clock).toBe('after');
   });
   it('bez rámečku se nic nemění', () => expect(paneOf({ w: 300, h: 200 })).toEqual({ x: 0, y: 0, w: 300, h: 200 }));
 });

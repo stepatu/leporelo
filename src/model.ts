@@ -1,4 +1,4 @@
-import { paneOf, type DateStyle, type PhotoFrame } from './frames';
+import { paneOf, type Clock, type DateStyle, type PhotoFrame } from './frames';
 
 /**
  * Datový model. Všechny souřadnice jsou v „jednotkách plátna“:
@@ -68,10 +68,10 @@ export interface PhotoLayer extends Base {
   op?: number;
   /** okraj filmu, instantní rámeček apod.; fotka je pak vidět jen v jeho okně */
   frm?: PhotoFrame;
-  /** datum svítící v rohu fotky, RRRR-MM-DD nebo i s THH:MM; `clock` = ukázat i čas */
+  /** datum svítící v rohu fotky, RRRR-MM-DD nebo i s THH:MM; `clock` = ukázat i čas, za datem nebo před ním */
   date?: string;
   dateAs?: DateStyle;
-  clock?: boolean;
+  clock?: Clock;
   /** video místo fotky; `asset` pak nese i jeho náhled */
   video?: VideoClip;
   /** mřížka, do které fotka patří; pozici a velikost pak určuje ona */

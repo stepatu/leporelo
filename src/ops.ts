@@ -11,6 +11,8 @@ import {
 /** Projekty uložené starší verzí nemají mřížky a filtry mají zapsané v úpravách; písmo Mříž už není. */
 /** Datum bývalo jedním z rámečků. */
 const dated = (l: PhotoLayer): PhotoLayer => {
+  // čas býval jen zapnutý, nebo vypnutý
+  if ((l.clock as unknown) === true) return dated({ ...l, clock: 'after' });
   // podoba s rokem vpředu už není
   if ((l.dateAs as string) === 'rmd') return { ...l, dateAs: undefined };
   if (l.frm?.id !== 'datum') return l;
