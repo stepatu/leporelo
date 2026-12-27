@@ -4,10 +4,11 @@ import { ACCENT, INK, veil } from '../theme';
 import { cleanAdjust } from '../adjust';
 import { dropPreviews, importMedia, layerPic, loadPreviews, lostVideos, PhotoError, watchSaving, takenOf } from '../assets';
 import { EditorState } from '../editor-state';
-import { loadFonts } from '../fonts';
+import { loadFont, loadFonts } from '../fonts';
 import { backAt, setBack, frameOf, framePhotos, gridAt, layoutFrame, release } from '../grid';
 import { fixed, clampCrop, frameH, FRAME_W, moveLayer, newPhoto, newText, plural, putPhoto, stripW, type Adjust, type Align, type Doc, type FontId, type Layer, type PhotoLayer, type ShapeLayer, type TextLayer } from '../model';
 import { duplicateLayer, fontsOf, normalize, panorama, removeLayer, setRatio } from '../ops';
+import { keepLook, keptLook, lookOf, plainLook, sameLook, wear, type Look } from '../look';
 import { hold, onLight, prepare, rest, stopAll } from '../light';
 import { dropPlayers, refresh } from '../players';
 import { drawLayer, layerBounds, sizeOf } from '../render';
@@ -41,6 +42,8 @@ export async function renderEditor(root: HTMLElement, id: string, goHome: () => 
 
   const ed = new EditorState(rec.doc);
   let panel: PanelId | null = null;
+  /** roznášení vzhledu; `done` drží fotky tak, jak je vzhled zanechal, ať počet sedí i po kroku zpět */
+  let painting: { look: Look; done: Map<string, Layer> } | null = null;
 
   // ---------- kostra ----------
   const canvas = h('canvas', { class: 'stage', aria: { role: 'img', label: 'Plátno. Klepnutím vybereš vrstvu.' } });
@@ -50,7 +53,7 @@ export async function renderEditor(root: HTMLElement, id: string, goHome: () => 
   const undo = iconButton('undo', 'Zpět o krok', () => ed.undo());
   const redo = iconButton('redo', 'Znovu', () => ed.redo());
   const leave = async () => { await flush(); cleanup(); goHome(); };
-  const quiet = () => { ed.select(null); panel = null; update(); };
+  const quiet = () => { painting = null; ed.select(null); panel = null; update(); };
   // Safari vyklápí nabídku galerie z prvku pod prstem. Plátno je na to moc velké, proto na něm leží malá políčka.
   const pad = h('div', { class: 'pad', aria: { hidden: 'true' } }, ...Array.from({ length: 200 }, () => h('i')));
   const host = h('div', { class: 'stage-wrap' }, canvas, pad);
@@ -92,6 +95,7 @@ export async function renderEditor(root: HTMLElement, id: string, goHome: () => 
   const stage = new Stage(canvas, pad, ed, {
     onView: () => { mini.compose(); if (panel === 'layout' || panel === 'bg') followLayout(); },
     onTap: (l, again) => {
+      if (painting) { if (l?.type === 'photo') void dress(l.id, painting.look); return; }
       if (ed.crop) { ed.setCrop(false); panel = null; update(); return; }
       if (!l) {
         if (!ed.selected && !panel && stage.tappedEmpty !== null) { addPhotos(); return; }
@@ -210,6 +214,28 @@ export async function renderEditor(root: HTMLElement, id: string, goHome: () => 
       ed.commit();
     }, waiting);
   }
+
+  // ---------- přenášení vzhledu ----------
+  /** Dá fotce zkopírovaný vzhled, každé klepnutí je jeden krok zpět. */
+  async function dress(id: string, look: Look): Promise<void> {
+    const find = () => ed.doc.layers.find((x): x is PhotoLayer => x.id === id && x.type === 'photo'), asset = find()?.asset;
+    if (!asset) { toast('Sem nejdřív vlož fotku.', { brief: true }); return; }
+    const taken = look.dated ? (await Promise.all([takenOf(asset).catch(() => undefined), loadFont('stroj')]))[0] : undefined, l = find();
+    if (!l) return;
+    const next = wear(l, look, taken);
+    painting?.done.set(id, next);
+    ed.apply({ ...ed.doc, layers: ed.doc.layers.map((x) => (x === l ? next : x)) });
+    update();
+    if (look.dated && !next.date) toast('Tahle fotka v\u00a0sobě datum nemá, přidáš ho v\u00a0Rámečcích.', { ms: 5000, brief: true });
+  }
+  function copyLook(l: PhotoLayer): void {
+    const look = lookOf(l);
+    keepLook(look);
+    painting = { look, done: new Map() };
+    ed.select(null);
+    update();
+  }
+
   const startCrop = () => { ed.setCrop(true); panel = 'crop'; update(); };
 
   // ---------- text ----------
@@ -281,6 +307,7 @@ export async function renderEditor(root: HTMLElement, id: string, goHome: () => 
     ];
     if (l.type === 'photo' && !l.asset) return [{ icon: 'photo', label: 'Vložit', run: () => addPhotos(l.id) }, end[1]];
     if (l.type === 'photo') {
+      const mine = lookOf(l), kept = keptLook();
       return [
         { icon: 'swap', label: 'Vyměnit', run: () => replacePhoto(l) },
         { icon: 'crop', label: 'Výřez', run: startCrop },
@@ -289,6 +316,8 @@ export async function renderEditor(root: HTMLElement, id: string, goHome: () => 
         tab('effects', 'Efekty', 'effects'),
         tab('frame', 'Rámečky', 'frame'),
         tab('style', 'Styl', 'style'),
+        { icon: 'roller', label: 'Kopírovat vzhled', off: plainLook(mine), run: () => copyLook(l) },
+        ...(kept && !sameLook({ ...kept, dated: kept.dated && mine.dated }, mine) ? [{ icon: 'paste' as const, label: 'Vložit vzhled', run: () => void dress(l.id, kept) }] : []),
         ...(fixed(l)
           ? [{ icon: 'release' as const, label: 'Uvolnit', run: () => { ed.apply(release(ed.doc, l.id)); toast('Fotka je teď volná, můžeš ji posouvat kamkoli.'); } }]
           : [tab('position', 'Poloha', 'position'), ...order]),
@@ -317,6 +346,7 @@ export async function renderEditor(root: HTMLElement, id: string, goHome: () => 
     if (panel && !fits(panel, l)) panel = null;
     undo.disabled = !ed.canUndo;
     redo.disabled = !ed.canRedo;
+    stage.photosOnly = !!painting;
     stage.focus = panel === 'layout' ? stage.frame : null;
     stage.bare = !!panel && ['frame', 'style', 'adjust', 'effects', 'color', 'textstyle', 'line'].includes(panel);
     stage.redraw();
@@ -326,6 +356,10 @@ export async function renderEditor(root: HTMLElement, id: string, goHome: () => 
     if (ed.crop) {
       bar.replaceChildren(done(() => { ed.setCrop(false); panel = null; update(); }),
         h('p', { class: 'toolbar-note' }, 'Jedním prstem fotku v rámečku posuneš, dvěma zvětšíš.'));
+    } else if (painting) {
+      const n = ed.doc.layers.filter((x) => painting!.done.get(x.id) === x).length;
+      bar.replaceChildren(done(quiet),
+        h('p', { class: 'toolbar-note', aria: { live: 'polite' } }, n ? `Vzhled ${n === 1 ? 'má' : n < 5 ? 'mají' : 'má'} ${plural(n, 'další fotka', 'další fotky', 'dalších fotek')}. Ťukni na další, nebo dej Hotovo.` : 'Ťukni na fotky, které mají vypadat stejně.'));
     } else {
       bar.replaceChildren(
         ...(l ? [done(() => ed.select(null))] : []),

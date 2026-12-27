@@ -63,6 +63,8 @@ export class Stage {
   chrome: Chrome | null = null;
   /** při úpravě vzhledu se výběr nekreslí, jinak by zakryl kraj fotky */
   bare = false;
+  /** klepnutí bere jen fotky a podržení je neprohazuje (roznášení vzhledu) */
+  photosOnly = false;
   private writing: string | null = null;
   private moved = new Set<() => void>();
   private W = 0;
@@ -239,6 +241,7 @@ export class Stage {
     const w = this.toWorld(p), min = MIN_HIT / this.view.z;
     for (let i = this.ed.doc.layers.length - 1; i >= 0; i--) {
       const l = this.ed.doc.layers[i], s = sizeOf(l);
+      if (this.photosOnly && l.type !== 'photo') continue;
       if (hits(w, l, s.w, s.h, min)) return l;
     }
     return null;
@@ -334,7 +337,7 @@ export class Stage {
     else if (this.down) this.down.multi = true;
     this.begin();
     // podržení fotky v mřížce ji zvedne a dovolí ji pustit na jiné pole
-    if (this.fingers.size === 1 && !this.ed.crop && this.tabAt(p) === null) {
+    if (this.fingers.size === 1 && !this.ed.crop && !this.photosOnly && this.tabAt(p) === null) {
       const cell = this.cellAt(p);
       if (cell?.asset && !(this.ed.layer && this.grab(p, this.ed.layer))) {
         this.holdTimer = window.setTimeout(() => {

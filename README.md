@@ -10,7 +10,8 @@ Běží celá v telefonu: žádný server, žádné přihlášení, funguje i of
 - **video:** střih, zvuk, stejné úpravy a efekty jako u fotky; snímek s videem se uloží jako MP4, ostatní jako JPG
 - **Reel:** všechny snímky za sebou v jednom videu 9:16, přechod švenkem, prolnutím nebo střihem
 - **šablony:** osm hotových carouselů a stories, vlastní projekt jde uložit jako šablonu bez fotek
-- **rámečky k fotkám:** okraje filmu, krémové a bílé okraje, instantní fotky, diapozitiv
+- **rámečky k fotkám:** okraje filmu, krémové a bílé okraje, instantní fotky, diapozitiv, datum a čas vyfocení
+- **kopírování vzhledu:** filtr, úpravy, efekty a rámeček jedné fotky se klepnutím přenesou na další, i do jiného projektu
 - **okraj kolem fotek:** každé rozvržení jde do kraje, s okrajem, vzdušně, nebo s řádkem na popisek
 - **text:** píše se přímo na snímku, 26 písem v pěti skupinách, podklad a barevný stín
 - **tvary:** srdce, hvězdičky, kresby od ruky a moderní tvary

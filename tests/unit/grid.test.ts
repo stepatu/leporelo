@@ -1,3 +1,4 @@
+import { lookOf, plainLook, sameLook, wear } from '../../src/look';
 import { takenAt } from '../../src/exif';
 import { edgeId, edgeOf } from '../../src/edges';
 import { DATE_STYLES, dateText, edgeAround, FRAMES, paneOf } from '../../src/frames';
@@ -282,6 +283,18 @@ describe('rámečky k fotkám', () => {
     expect(dateText('2026-05-23T14:07', 'dmr', 'only')).toBe('14:07');
     expect(dateText('2026-05-23', 'dmr', 'before')).toBe("23 05 '26");
     expect(dateText('2026-05-23T14:07', 'dmr')).toBe("23 05 '26");
+  });
+  it('vzhled se přenese bez rozmazání, výřezu a cizího data', () => {
+    const from = { ...newPhoto('a', 300, 200), flt: { id: 'chrom', k: 0.6 }, adj: { gr: 0.4, blur: 0.5 }, frm: { id: 'film120', k: 1 }, date: '2026-12-18T21:15', clock: 'only' as const, cz: 2 };
+    const to = { ...newPhoto('b', 300, 200), adj: { blur: 0.2, bri: 0.3 }, cx: 0.1, cz: 1.5 };
+    const look = lookOf(from), got = wear(to, look, '2026-12-19T01:02');
+    expect(got).toMatchObject({ asset: 'b', cz: 1.5, flt: from.flt, frm: from.frm, adj: { gr: 0.4, blur: 0.2 }, date: '2026-12-19T01:02', clock: 'only' });
+    expect(got.adj).not.toHaveProperty('bri');
+    expect(wear({ ...to, date: '2026-01-01' }, look, '2026-12-19T01:02').date).toBe('2026-01-01');
+    expect(wear(to, { ...look, date: undefined }).date).toBeUndefined();
+    expect(sameLook(look, lookOf(got))).toBe(true);
+    expect(plainLook(lookOf(to))).toBe(false);
+    expect(plainLook(lookOf(newPhoto('c', 1, 1)))).toBe(true);
   });
   it('datum z dřívějška se převede z rámečku na samostatný údaj', () => {
     const d = normalize({ ...emptyDoc('3:4', 1), layers: [{ ...newPhoto('a', 100, 100), frm: { id: 'datum', k: 1, n: 261227 } }] }), l = d.layers[0] as PhotoLayer;
