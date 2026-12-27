@@ -107,8 +107,7 @@ export async function analog(browser, base, device, check) {
   await page.keyboard.press('Escape');
   if (await page.getByText('Hotovo', { exact: true }).count()) await tool('Hotovo');
   await tool('Pozadí');
-  await page.locator('.tab', { hasText: /^Fotka$/ }).click();
-  await pick(() => page.locator('.act', { hasText: 'Přidat fotku na pozadí' }).click(), ['L2']);
+  await pick(() => page.getByLabel('Fotka na pozadí', { exact: true }).click(), ['L2']);
   d = await doc();
   const back = () => photos(d).find((l) => l.back);
   check('fotka na pozadí vyplní snímek a leží vespod', d.layers[0].id === back()?.id && back().w === 1080 && back().h === 1440 && cells(d, 0).length === 3);
@@ -124,7 +123,7 @@ export async function analog(browser, base, device, check) {
   d = await doc();
   check('podržením se pozadí prohodí s fotkou v rozvržení', back().asset === assets[1] && d.layers.find((l) => l.id === one0.id).asset === assets[0]);
   await tool('Pozadí');
-  await page.locator('.act', { hasText: 'Odebrat' }).click();
+  await page.getByLabel('Odebrat fotku z pozadí').click();
   d = await doc();
   check('pozadí jde odebrat, rozvržení zůstane', !back() && cells(d, 0).length === 3);
   await tool('Pozadí');

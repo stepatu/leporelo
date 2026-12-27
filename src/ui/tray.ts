@@ -62,7 +62,7 @@ export function slider(o: SliderOpts): { el: HTMLElement; sync: () => void } {
   return { el: h('div', { class: 'panel-row panel-size' }, range, out, reset), sync };
 }
 
-export function colorRow(get: () => string, set: (c: string) => void, commit: () => void): { el: HTMLElement; sync: () => void } {
+export function colorRow(get: () => string, set: (c: string) => void, commit: () => void, lead: HTMLElement[] = []): { el: HTMLElement; sync: () => void } {
   const btns = SWATCHES.map(([c, name]) => h('button', {
     type: 'button', class: 'swatch', style: `--c:${c}`, aria: { label: name }, onclick: () => { set(c); commit(); },
   }));
@@ -79,7 +79,7 @@ export function colorRow(get: () => string, set: (c: string) => void, commit: ()
     own.style.setProperty('--c', known ? 'transparent' : now);
     custom.value = now.toLowerCase();
   };
-  return { el: h('div', { class: 'panel-row' }, own, ...btns), sync };
+  return { el: h('div', { class: 'panel-row' }, ...lead, own, ...btns), sync };
 }
 
 export const buttonRow = (items: { icon: IconName; label: string; run: () => void; off?: boolean }[]): HTMLElement =>

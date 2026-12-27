@@ -26,7 +26,7 @@ import { adjustTray, cropTray, effectsTray, layoutTray, positionTray, frameTray,
 import { pickPhotos } from './platform';
 import { openPreview } from './preview';
 import { fontTray, textStyleTray } from './text-trays';
-import { buttonRow, colorRow, slider, tabTray, type Tray } from './tray';
+import { colorRow, slider, tabTray, type Tray } from './tray';
 import { writeOnCanvas, type Writing } from './write';
 
 type PanelId = 'bg' | 'color' | 'font' | 'size' | 'textstyle' | 'layout' | 'shapes' | 'line' | 'adjust' | 'effects' | 'video' | 'style' | 'frame' | 'position' | 'crop';
@@ -90,7 +90,7 @@ export async function renderEditor(root: HTMLElement, id: string, goHome: () => 
 
   // ---------- plátno ----------
   const stage = new Stage(canvas, pad, ed, {
-    onView: () => { mini.compose(); if (panel === 'layout') followLayout(); },
+    onView: () => { mini.compose(); if (panel === 'layout' || panel === 'bg') followLayout(); },
     onTap: (l, again) => {
       if (ed.crop) { ed.setCrop(false); panel = null; update(); return; }
       if (!l) {
@@ -355,7 +355,7 @@ export async function renderEditor(root: HTMLElement, id: string, goHome: () => 
 
   function drawPanel(): void {
     const l = ed.layer, frame = stage.frame;
-    const key = !panel ? '' : panel === 'layout' ? `layout:${frame}` : `${panel}:${ed.selected}`;
+    const key = !panel ? '' : panel === 'layout' || panel === 'bg' ? `${panel}:${frame}` : `${panel}:${ed.selected}`;
     if (key && key === panelKey) { open?.sync(); return; }
     panelKey = key;
     open = makePanel(l, frame);
@@ -369,19 +369,15 @@ export async function renderEditor(root: HTMLElement, id: string, goHome: () => 
     switch (panel) {
       case 'bg': {
         layoutFor = frame;
-        const back = backAt(ed.doc, frame), again = () => { panelKey = ''; update(); };
-        return tabTray([
-          { id: 'fotka', label: 'Fotka', body: () => ({ el: buttonRow(back?.asset ? [
-            { icon: 'crop', label: 'Posunout', run: () => ed.select(back.id) },
-            { icon: 'swap', label: 'Vyměnit', run: () => pickBack(frame) },
-            { icon: 'trash', label: 'Odebrat', run: () => { ed.apply(removeLayer(ed.doc, back.id)); again(); } },
-          ] : [{ icon: 'photo', label: 'Přidat fotku na pozadí', run: () => pickBack(frame) }]) }) },
-          ...(back?.asset ? [{ id: 'mlha', label: 'Rozmazání', body: () => slider({
-            label: 'Rozmazání pozadí', min: 0, max: 1, step: 0.01, fmt: (v) => String(Math.round(v * 100)), commit, get: () => backAt(ed.doc, frame)?.adj?.blur ?? 0,
-            set: (v) => ed.patch(back.id, (x) => ({ ...(x as PhotoLayer), adj: cleanAdjust({ ...(x as PhotoLayer).adj, blur: v }) })),
-          }) }] : []),
-          { id: 'barva', label: 'Barva', body: () => colorRow(() => ed.doc.bg, (c) => ed.live({ ...ed.doc, bg: c }), commit) },
-        ], memo('bg').start, memo('bg').onTab);
+        const back = backAt(ed.doc, frame), pic = back?.asset ? layerPic(back) : null;
+        const photo = h('button', { type: 'button', class: 'swatch swatch-photo', aria: { label: pic ? 'Vyměnit fotku na pozadí' : 'Fotka na pozadí' }, onclick: () => pickBack(frame) }, pic ? null : icon('photo', 21));
+        if (pic) {
+          const c = h('canvas', { width: 102, height: 102 }), x = c.getContext('2d')!, { width, height } = pic as HTMLImageElement, k = 102 / Math.min(width, height);
+          x.drawImage(pic, (102 - width * k) / 2, (102 - height * k) / 2, width * k, height * k);
+          photo.append(c);
+        }
+        const drop = pic && iconButton('trash', 'Odebrat fotku z pozadí', () => { ed.apply(removeLayer(ed.doc, back!.id)); panelKey = ''; update(); }, 'swatch-drop');
+        return colorRow(() => ed.doc.bg, (c) => ed.live({ ...ed.doc, bg: c }), commit, [photo, ...(drop ? [drop] : [])]);
       }
       case 'layout': layoutFor = frame; return layoutTray(ed, frame, memo('layout'), () => { panelKey = ''; update(); }, () => openLayouts(frame));
       case 'shapes': {

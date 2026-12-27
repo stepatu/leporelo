@@ -370,7 +370,7 @@ export async function editing(browser, base, device, check, { goOffline }) {
   await T.tap(20, 200);
   check('hláška zmizí s prvním dotykem', await page.locator('.toast').count() === 0);
   await tool('Pozadí');
-  await page.locator('.tab', { hasText: /^Barva$/ }).click();
+  check('pozadí je jedna řada bez záložek: galerie, kapátko, barvy', await page.locator('.tray .tab').count() === 0 && (await page.locator('.tray .panel-row > *').evaluateAll((l) => l.slice(0, 3).map((e) => e.className.split(' ')[1] ?? e.getAttribute('aria-label')))).join() === 'swatch-photo,swatch-own,Bílá');
   await page.getByLabel('Máta').click();
   check('barva pozadí', (await doc()).bg === '#A9D3C8');
   await tool('Vrstvy');
