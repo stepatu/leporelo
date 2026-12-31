@@ -149,9 +149,11 @@ async function resized(src: Source, area: number, type: string, q: number): Prom
 const previews = new Map<string, HTMLImageElement>();
 /** fotky s průhledností (ukládají se jako PNG) */
 const clear = new Set<string>();
-const keepUrl = async (id: string, blob: Blob): Promise<void> => {
+const keepUrl = async (id: string, blob: Blob, alive = () => true): Promise<void> => {
+  const { img, free } = await decode(blob);
+  if (!alive()) { free(); return; }
   if (blob.type === 'image/png') clear.add(id);
-  previews.set(id, (await decode(blob)).img);
+  previews.set(id, img);
 };
 export const seeThrough = (id: string): boolean => clear.has(id);
 
@@ -257,12 +259,25 @@ interface Tuned { key: string; canvas: HTMLCanvasElement; dev?: Dev }
 const tuned = new Map<string, Tuned>();
 let raw: { asset: string; data: ImageData } | null = null;
 const TUNED_MAX = 16;
+const TUNED_AREA = 1_100_000;
 
 /** Zmenšené předlohy pro minimapu a oddálený pohled; plné náhledy by se kvůli nim počítaly zbytečně. */
 const SMALL = 90_000;
 const smalls = new Map<string, Dev>();
 let scratch: Dev | null = null;
-/** Vrací společné plátno, které platí jen do dalšího volání. */
+/** Upravená fotka jen v takovém rozlišení, jaké je potřeba. Vrací společné plátno, které platí jen do dalšího volání. */
+function quickPic(img: HTMLImageElement, l: PhotoLayer, area: number): HTMLCanvasElement {
+  const { w, h } = fitArea(img.naturalWidth, img.naturalHeight, area * 1.3);
+  scratch ??= blank();
+  scratch.canvas.width = w;
+  scratch.canvas.height = h;
+  scratch.ctx.imageSmoothingQuality = 'high';
+  scratch.ctx.drawImage(img, 0, 0, w, h);
+  const d = scratch.ctx.getImageData(0, 0, w, h);
+  applyLook(d.data, d.data, l);
+  scratch.ctx.putImageData(d, 0, 0);
+  return scratch.canvas;
+}
 function smallPic(img: HTMLImageElement, l: PhotoLayer): HTMLCanvasElement {
   let base = smalls.get(l.asset!);
   if (!base) {
@@ -291,6 +306,7 @@ export function layerPic(l: PhotoLayer, area = Infinity): CanvasImageSource | nu
   const key = `${l.asset}|${lookKey(l)}`, hit = tuned.get(l.id);
   if (hit?.key === key) return hit.canvas;
   if (area < SMALL * 1.2) return smallPic(img, l);
+  if (area < TUNED_AREA * 0.75 && !l.adj?.blur) return quickPic(img, l, area);
   if (l.adj?.blur) {
     if (hit && !hit.dev) freeCanvas(hit.canvas);
     const dev = develop(img, img.naturalWidth, img.naturalHeight, l, hit?.dev);
@@ -298,7 +314,7 @@ export function layerPic(l: PhotoLayer, area = Infinity): CanvasImageSource | nu
     return dev.canvas;
   }
   if (raw?.asset !== l.asset) {
-    const s = fitArea(img.naturalWidth, img.naturalHeight, 1_100_000);
+    const s = fitArea(img.naturalWidth, img.naturalHeight, TUNED_AREA);
     const [c, ctx] = makeCanvas(s.w, s.h);
     ctx.drawImage(img, 0, 0, s.w, s.h);
     raw = { asset: l.asset, data: ctx.getImageData(0, 0, s.w, s.h) };
@@ -327,15 +343,21 @@ function remember(id: string, t: Tuned): void {
   }
 }
 
-/** Načte náhledy pro editor; vrací počet fotek, které v úložišti chybí. */
-export async function loadPreviews(ids: string[]): Promise<number> {
+/** Načte náhledy pro editor; vrací počet fotek, které v úložišti chybí. `alive` = pořád o ně někdo stojí. */
+export async function loadPreviews(ids: string[], alive = () => true, onEach?: () => void): Promise<number> {
+  const todo = [...new Set(ids)].filter((id) => !previews.has(id));
   let missing = 0;
-  for (const id of new Set(ids)) {
-    if (previews.has(id)) continue;
-    const rec = await getAsset(id);
-    if (!rec) { missing++; continue; }
-    try { await keepUrl(id, new Blob([rec.prev], { type: rec.prevType })); } catch { missing++; }
-  }
+  const work = async () => {
+    for (let id = todo.shift(); id !== undefined && alive(); id = todo.shift()) {
+      const rec = await getAsset(id);
+      if (!alive()) return;
+      if (!rec) { missing++; continue; }
+      try { await keepUrl(id, new Blob([rec.prev], { type: rec.prevType }), alive); } catch { missing++; }
+      onEach?.();
+    }
+  };
+  // po třech naráz; víc rozbalovaných fotek už by bralo moc paměti
+  await Promise.all([work(), work(), work()]);
   return missing;
 }
 

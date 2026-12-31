@@ -203,6 +203,8 @@ export function frameTray(get: () => PhotoLayer, set: (c: Partial<PhotoLayer>) =
   const pic = layerPic(get());
   const chip = (id: string | null, name: string) => {
     const c = h('canvas', { width: 150, height: 186 }), x = c.getContext('2d')!, l = get(), long = 1000, W = 800;
+    // světlý podklad, jinak by okraj filmu a jeho otvory splynuly s tmavým panelem
+    if (id) { x.fillStyle = '#C9C4D4'; x.fillRect(0, 0, 150, 186); }
     x.scale(150 / 860, 150 / 860);
     x.translate(430, 533);
     drawLayer(x, clampCrop({ ...l, id: 'ukazka', x: 0, y: 0, w: W, h: long, rot: 0, mask: 'rect', grid: undefined, bw: undefined, sh: undefined, r: undefined, op: undefined, cx: 0, cy: 0, cz: 1, flt: undefined, adj: undefined, date: undefined, frm: id ? { id, k: 1, n: 7 } : undefined }), pic);

@@ -4,13 +4,14 @@
  * Nepravidelnosti vycházejí z id fotky, takže editor i export kreslí totéž.
  */
 import { grainTile } from './develop';
+import type { FontId } from './model';
 
 type Ctx = CanvasRenderingContext2D;
 export interface Inset { t: number; r: number; b: number; l: number }
 /** okno pro fotku: posun středu a rozměr */
 export interface Pane { x: number; y: number; w: number; h: number }
 interface Brush { ctx: Ctx; w: number; h: number; u: number; p: Pane; rnd: () => number; wide: boolean; n: number }
-export interface FrameDef { id: string; name: string; group: 'film' | 'komora' | 'papir'; inset: (wide: boolean) => Inset; draw: (b: Brush) => void }
+export interface FrameDef { id: string; name: string; group: 'film' | 'komora' | 'papir'; inset: (wide: boolean) => Inset; draw: (b: Brush) => void; /** obrys filmu, když není plný (perforace, zářezy) */ body?: (b: Brush) => (ctx: Ctx) => void; fonts?: FontId[] }
 /** `n` = číslo políčka na filmu */
 export interface PhotoFrame { id: string; k: number; n?: number }
 
@@ -58,7 +59,7 @@ const box = (b: Brush, r = 0) => (ctx: Ctx): void => ctx.roundRect(-b.w / 2, -b.
 const inner = (p: Pane, r: number) => (ctx: Ctx): void => ctx.roundRect(p.x - p.w / 2 + 0.6, p.y - p.h / 2 + 0.6, p.w - 1.2, p.h - 1.2, r);
 
 const scaleOf = (ctx: Ctx): number => { const m = ctx.getTransform(); return Math.hypot(m.a, m.b); };
-interface Stock { colors?: [string, string]; r?: number; amp?: number; outer?: (ctx: Ctx) => void; fog?: string }
+interface Stock { colors?: [string, string]; r?: number; amp?: number; outer?: (ctx: Ctx) => void; fog?: string; /** obrys má otvory, prach do nich nesmí */ tight?: boolean }
 /**
  * Kousek filmu kolem fotky: vybledlý podklad se zrnem, měkká hrana okénka, světlo rozpité
  * do obrazu a prach. Vnější hrana je rovná, aby po stranách neprosvítalo pozadí.
@@ -94,7 +95,10 @@ function film(b: Brush, o: Stock = {}): void {
   ctx.fillStyle = ctx.createPattern(grainTile('mono', 3), 'repeat')!;
   ctx.fillRect(-w / 2, -h / 2, w, h);
   ctx.restore();
+  ctx.save();
+  if (o.tight) { ctx.beginPath(); outer(ctx); ctx.clip('evenodd'); }
   dust(b);
+  ctx.restore();
 }
 
 /** Prach, vlásky a jemné rýhy; víc jich je na okraji filmu než v obraze. */
@@ -161,8 +165,154 @@ function glow(b: Brush, x: number, y: number, R: number, a: number): void {
   ctx.restore();
 }
 
+// ---------- film s perforací a patkovým písmem ----------
+
+/** Tyhle rámečky se kreslí na výšku; na šířku se celé otočí, takže popisek z levého kraje je nahoře. */
+const turned = (i: Inset) => (wide: boolean): Inset => (wide ? { t: i.l, r: i.t, b: i.r, l: i.b } : i);
+function upright(b: Brush): Brush {
+  if (!b.wide) return b;
+  b.ctx.rotate(Math.PI / 2);
+  return { ...b, w: b.h, h: b.w, wide: false, p: { x: b.p.y, y: -b.p.x, w: b.p.h, h: b.p.w } };
+}
+/** Stejný obrys v původním natočení. */
+const laid = (path: (b: Brush) => (ctx: Ctx) => void) => (b: Brush) => (ctx: Ctx): void => { const q = upright(b); path(q)(ctx); if (b.wide) ctx.rotate(-Math.PI / 2); };
+
+/** Prostrkaný nápis jako z filmové továrny; `glow` = vypálený světlem. */
+function label(ctx: Ctx, text: string, x: number, y: number, size: number, o: { color: string; font?: 'salon' | 'stroj' | 'grotesk'; turn?: number; align?: -1 | 0 | 1; gap?: number; glow?: number; alpha?: number }): void {
+  const face = o.font === 'stroj' ? '700 $ "Svenk Stroj", monospace' : o.font === 'grotesk' ? '500 $ "Svenk Grotesk", sans-serif' : '400 $ "Svenk Salon", serif', gap = (o.gap ?? 0.07) * size;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(o.turn ?? 0);
+  ctx.font = face.replace('$', `${size}px`);
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = ctx.strokeStyle = ctx.shadowColor = o.color;
+  ctx.globalAlpha *= o.alpha ?? 0.92;
+  if (o.glow) ctx.shadowBlur = size * o.glow * scaleOf(ctx);
+  // písmo má tenké tahy, na filmu je zesílí rozpití
+  ctx.lineWidth = size * 0.045;
+  ctx.lineJoin = 'round';
+  const widths = [...text].map((c) => ctx.measureText(c).width + gap), all = widths.reduce((a, c) => a + c, 0) - gap;
+  let at = o.align === 1 ? -all : o.align === 0 ? -all / 2 : 0;
+  [...text].forEach((c, i) => { ctx.fillText(c, at, 0); if (!o.font) ctx.strokeText(c, at, 0); at += widths[i]; });
+  ctx.restore();
+}
+/** Šipka u čísla políčka. */
+function arrow(ctx: Ctx, x: number, y: number, s: number, color: string, turn = 0, glow = 0): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(turn);
+  ctx.fillStyle = ctx.shadowColor = color;
+  if (glow) ctx.shadowBlur = s * glow * scaleOf(ctx);
+  ctx.beginPath(); ctx.moveTo(0, -s * 0.36); ctx.lineTo(s * 1.1, 0); ctx.lineTo(0, s * 0.36); ctx.closePath(); ctx.fill();
+  ctx.restore();
+}
+/** Čárový kód podél kraje, z řádků od `x` směrem `dir` k obrazu. */
+function code(b: Brush, x: number, y0: number, y1: number, wide: number, row: number, dir: -1 | 1): void {
+  const { ctx, rnd } = b, n = Math.max(4, Math.round((y1 - y0) / row)), s = (y1 - y0) / n;
+  for (let i = 0; i < n; i++) {
+    const r = rnd(), k = i === 0 || i === n - 1 ? 1 : i % 2 ? (r < 0.34 ? 0.34 : r < 0.44 ? 1 : 0) : r < 0.42 ? 1 : r < 0.74 ? 0.67 : 0.38;
+    if (k) ctx.fillRect(dir > 0 ? x : x - wide * k, y0 + i * s, wide * k, s * 1.06);
+  }
+}
+/** Otvory perforace ve dvou sloupcích; `x` je vzdálenost středu od kraje, všechno v násobcích `u`. */
+interface Perf { x: number; w: number; h: number; step: number; r: number }
+function holes(b: Brush, o: Perf): Pane[] {
+  const { w, h, u } = b, n = Math.max(3, Math.round(h / (o.step * u))), step = h / n;
+  return [-1, 1].flatMap((side) => Array.from({ length: n }, (_, i) => ({ x: side * (w / 2 - o.x * u), y: -h / 2 + (i + 0.5) * step, w: o.w * u, h: Math.min(o.h * u, step * 0.62) })));
+}
+const punch = (ctx: Ctx, list: Pane[], r: number): void => { for (const q of list) ctx.roundRect(q.x - q.w / 2, q.y - q.h / 2, q.w, q.h, r); };
+const PERF: Perf = { x: 0.084, w: 0.076, h: 0.056, step: 0.132, r: 0.015 };
+const perforated = (b: Brush) => (ctx: Ctx): void => { ctx.rect(-b.w / 2, -b.h / 2, b.w, b.h); punch(ctx, holes(b, PERF), PERF.r * b.u); };
+/** Kus svitku: vpravo zbytky děrování, nahoře tečka od kleštiček. */
+const TAB = 0.066, DOT = 0.04;
+const strip120 = (b: Brush) => (ctx: Ctx): void => ctx.rect(-b.w / 2, -b.h / 2 + DOT * b.u, b.w - TAB * b.u, b.h - DOT * b.u);
+
 export const FRAMES: FrameDef[] = [
   // ---------- film ----------
+  { id: 'perforace', name: 'Perforace', group: 'film', fonts: ['salon'], inset: turned({ l: 0.15, r: 0.15, t: 0.036, b: 0.036 }), body: laid(perforated), draw(base) {
+    const b = upright(base), { ctx, w, h, u, n } = b, white = '#F1EEE6', edge = w / 2, s = 0.036 * u;
+    film(b, { colors: ['#141110', '#0B0A0A'], r: 0.004, amp: 0.001, fog: 'rgba(96,74,58,.16)', outer: perforated(b), tight: true });
+    label(ctx, 'NEGATIV  250', -w / 2 + 0.024 * u, h * 0.12, 0.045 * u, { color: white, turn: -Math.PI / 2 });
+    // číslo, kód, číslo s „A“, kód a další číslo
+    ctx.fillStyle = white;
+    const bar = 0.052 * u, x = edge - 0.004 * u, half = h / 2;
+    ctx.save();
+    ctx.beginPath(); ctx.rect(-w / 2, -h / 2, w, h); ctx.clip();
+    code(b, x, -half + 0.075 * u, -0.075 * u, bar, 0.0115 * u, -1);
+    code(b, x, 0.075 * u, half - 0.075 * u, bar, 0.0115 * u, -1);
+    for (const [t, y] of [[`${n + 1}`, -half + 0.034 * u], [`${n}A`, -0.012 * u], [`${n}`, half - 0.034 * u]] as const) label(ctx, t, edge - 0.03 * u, y, s, { color: white, font: 'grotesk', turn: -Math.PI / 2, align: 0, gap: 0 });
+    arrow(ctx, edge - 0.03 * u, 0.056 * u, 0.026 * u, white, -Math.PI / 2);
+    ctx.restore();
+  } },
+  { id: 'zlata', name: 'Zlatá perforace', group: 'film', fonts: ['salon'], inset: turned({ l: 0.138, r: 0.138, t: 0.024, b: 0.024 }), draw(base) {
+    const b = upright(base), { ctx, w, h, u, n, rnd } = b, perf: Perf = { x: 0.08, w: 0.088, h: 0.053, step: 0.11, r: 0.012 }, list = holes(b, perf), half = h / 2, left = -w / 2;
+    film(b, { colors: ['#0D0A08', '#060505'], r: 0.003, amp: 0.0008, fog: 'rgba(110,64,28,.14)' });
+    const gold = ctx.createLinearGradient(left, -half, left + 0.06 * u, half);
+    gold.addColorStop(0, '#DDA04A'); gold.addColorStop(0.35, '#F0CB7C'); gold.addColorStop(0.7, '#D9963F'); gold.addColorStop(1, '#EBC06C');
+    ctx.save();
+    ctx.beginPath(); ctx.rect(left, -half, w, h); ctx.clip();
+    ctx.fillStyle = gold;
+    // tři pole s kódem, mezi nimi popisky
+    for (const [a, z] of [[-0.5, -0.43], [-0.27, 0.04], [0.29, 0.5]]) code(b, left, a * h, z * h, 0.054 * u, 0.0105 * u, 1);
+    ctx.globalCompositeOperation = 'multiply';
+    ctx.globalAlpha *= 0.4;
+    ctx.fillStyle = ctx.createPattern(grainTile('mono', 3), 'repeat')!;
+    ctx.fillRect(left, -half, 0.054 * u, h);
+    ctx.restore();
+    // otvory leží na kódu, zevnitř černé a s prosvícenou hranou
+    ctx.save();
+    ctx.fillStyle = '#050404';
+    ctx.beginPath(); punch(ctx, list, perf.r * u); ctx.fill();
+    ctx.lineWidth = Math.max(0.9, 0.0021 * u);
+    for (const q of list) { ctx.strokeStyle = `rgba(226,158,84,${0.62 + 0.36 * rnd()})`; ctx.beginPath(); punch(ctx, [q], perf.r * u); ctx.stroke(); }
+    ctx.restore();
+    // na šířku se rámeček otočí, nápisy se proto převrátí, ať se dají přečíst
+    const t = 0.0195 * u, side = 0.0155 * u, o = { color: '#E9B45E', gap: 0.03, glow: 0.2, ...(base.wide ? { turn: -Math.PI / 2, align: 1 as const } : { turn: Math.PI / 2 }) };
+    label(ctx, 'BAREVNÝ', left + side, -0.415 * h, t, o);
+    label(ctx, `NEGATIV ${n}A`, left + side, 0.06 * h, t, o);
+    label(ctx, 'DENNÍ 400', w / 2 - side, -0.37 * h, t, o);
+    label(ctx, `${n}`, w / 2 - side, 0.3 * h, t * 1.15, o);
+  } },
+  { id: 'svitek', name: 'Svitek', group: 'film', fonts: ['salon'], inset: turned({ l: 0.082, r: 0.044 + TAB, t: 0.072 + DOT, b: 0.07 }), body: laid(strip120), draw(base) {
+    const b = upright(base), { ctx, w, h, u, n } = b, top = -h / 2 + DOT * u, right = w / 2 - TAB * u, tall = h - DOT * u, white = '#EFEBE2', x = -w / 2 + 0.056 * u, s = 0.0245 * u;
+    film(b, { colors: ['#15110F', '#0A0909'], r: 0.018, amp: 0.0012, fog: 'rgba(96,74,58,.18)', outer: strip120(b), tight: true });
+    ctx.fillStyle = '#0B0A0A';
+    for (const t of [0.028, 0.72]) ctx.fillRect(right - 1, top + tall * t, TAB * u, 0.026 * u);
+    ctx.beginPath(); ctx.arc(-w / 2 + 0.17 * u, -h / 2 + 0.0145 * u, 0.0135 * u, 0, 7); ctx.fill();
+    for (const [text, t] of [['NEGATIV  250', 0.16], [`${n}`, 0.37], ['NEGATIV  250', 0.7]] as const) label(ctx, text, x, top + tall * t, s, { color: white, turn: -Math.PI / 2, align: 0 });
+  } },
+  { id: 'jantar', name: 'Jantarový popis', group: 'film', fonts: ['salon'], inset: () => ({ t: 0.046, r: 0.026, b: 0.046, l: 0.024 }), draw(b) {
+    const { ctx, w, h, u, n } = b, s = 0.0265 * u, y = -h / 2 + 0.0225 * u, low = h / 2 - 0.0225 * u, amber = '#F0B765';
+    film(b, { colors: ['#120E0B', '#080706'], r: 0.012, amp: 0.0014 });
+    ctx.save();
+    ctx.beginPath(); ctx.rect(-w / 2, -h / 2, w, h); ctx.clip();
+    label(ctx, 'NEGATIV 250', -w * 0.37, y, s, { color: amber, glow: 0.3 });
+    label(ctx, `${n}`, w * 0.2, y, s, { color: amber, glow: 0.3 });
+    // další popisek už patří vedlejšímu políčku, je proto uříznutý
+    label(ctx, 'NEGATIV 250', w * 0.385, y, s, { color: amber, glow: 0.3 });
+    arrow(ctx, -w * 0.415, low, 0.027 * u, amber, 0, 0.3);
+    label(ctx, `${n}`, -w * 0.415 + 0.042 * u, low, s * 0.92, { color: amber, font: 'grotesk', gap: 0, glow: 0.3 });
+    arrow(ctx, w * 0.085, low, 0.027 * u, amber, 0, 0.3);
+    ctx.fillStyle = 'rgba(240,183,101,.4)';
+    for (let q = -w * 0.34; q < w * 0.32; q += 0.0105 * u) if (q < w * 0.07 || q > w * 0.13) ctx.fillRect(q, low - 0.004 * u, 0.0018 * u, 0.008 * u);
+    ctx.restore();
+  } },
+  { id: 'expozice', name: 'Údaje o expozici', group: 'film', fonts: ['salon', 'stroj'], inset: () => ({ t: 0.056, r: 0.05, b: 0.078, l: 0.05 }), draw(b) {
+    const { ctx, w, h, u, n, rnd } = b, amber = '#EDB05A', y = -h / 2 + 0.03 * u, l = b.p.x - b.p.w / 2, r = b.p.x + b.p.w / 2, base = b.p.y + b.p.h / 2, low = h / 2 - 0.009 * u;
+    film(b, { colors: ['#110D0B', '#070606'], r: 0.012, amp: 0.0014 });
+    label(ctx, 'BAREVNÝ NEGATIV', l + 0.012 * u, y, 0.0275 * u, { color: amber, gap: 0.13, glow: 0.35 });
+    label(ctx, `${n}`, r - 0.012 * u, y, 0.0275 * u, { color: amber, gap: 0.13, align: 1, glow: 0.35 });
+    // svítící řádek, který mezi políčka píše foťák
+    const pick = <T,>(list: T[]): T => list[Math.floor(rnd() * list.length)], data = `${n}  P  1/${pick([60, 125, 250, 500])}  F${pick(['2.8', '4', '5.6', '8', '11'])}   +${pick(['0.0', '0.3', '0.7'])}   ${pick([28, 35, 50, 85])} mm`;
+    label(ctx, data, l + b.p.w * 0.09, base + 0.021 * u, 0.0195 * u, { color: '#F08A32', font: 'stroj', gap: 0.1, glow: 0.5 });
+    ctx.save();
+    ctx.beginPath(); ctx.rect(-w / 2, -h / 2, w, h); ctx.clip();
+    arrow(ctx, -w / 2 + 0.014 * u, low, 0.034 * u, amber, 0, 0.3);
+    label(ctx, `${n}`, -w / 2 + 0.072 * u, low + 0.002 * u, 0.034 * u, { color: amber, font: 'grotesk', gap: 0, glow: 0.3 });
+    arrow(ctx, w * 0.2, low, 0.034 * u, amber, 0, 0.3);
+    ctx.restore();
+  } },
   { id: 'stredni', name: 'Středoformát', group: 'film', inset: () => ({ t: 0.026, r: 0.024, b: 0.036, l: 0.022 }), draw(b) {
     const { w, h, u, p, n } = b, deep = h / 2 - (p.y + p.h / 2), y = h / 2 - deep * 0.47, s = deep * 0.52, right = p.x + p.w / 2;
     film(b, { r: 0.012 });
@@ -242,6 +392,20 @@ export const FRAMES: FrameDef[] = [
     ctx.restore();
   } },
   // ---------- temná komora ----------
+  { id: 'laborka', name: 'Z laborky', group: 'komora', inset: () => ({ t: 0.031, r: 0.03, b: 0.027, l: 0.029 }), draw(b) {
+    const { ctx, w, h, u, p, rnd } = b, k = (h - p.h) / u / 0.058, out = 0.0125 * u * k;
+    border(b, '#FCFBF8', box(b), (c) => hole(c, p, 1));
+    paperEdge(b, 0.012 * u);
+    // černá linka kolem obrazu: zvenku nerovná od pilníku, uvnitř hladší a v rozích silnější
+    const wild = contour(-w / 2 + 0.011 * u * k, -h / 2 + 0.011 * u * k, w - 0.022 * u * k, h - 0.022 * u * k, 0.012 * u, out * 0.62, rnd), gate = contour(p.x - p.w / 2 + 0.6, p.y - p.h / 2 + 0.6, p.w - 1.2, p.h - 1.2, 0.017 * u, 0.0035 * u, rnd);
+    ctx.fillStyle = '#0B0909';
+    ctx.beginPath(); trace(ctx, wild); trace(ctx, gate); ctx.fill('evenodd');
+    // drobné zuby a otřepy na vnější straně
+    for (let i = 0; i < 34; i++) {
+      const [x, y] = wild[Math.floor(rnd() * wild.length)], size = u * (0.0012 + rnd() ** 2 * 0.0042);
+      ctx.beginPath(); ctx.ellipse(x, y, size * (Math.abs(x) > Math.abs(y) * (w / h) ? 0.6 : 1.7), size * (Math.abs(x) > Math.abs(y) * (w / h) ? 1.7 : 0.6), 0, 0, 7); ctx.fill();
+    }
+  } },
   { id: 'hruby', name: 'Hrubý okraj', group: 'komora', inset: () => even(0.032), draw(b) {
     const { w, h, u, p, rnd } = b, k = (h - p.h) / u / 0.064, a = 0.011 * u * k, edgeLine = contour(-w / 2 + a, -h / 2 + a, w - 2 * a, h - 2 * a, 0.008 * u, a, rnd, 0);
     film(b, { r: 0.01, amp: 0.008 * k, outer: (x) => trace(x, edgeLine) });
@@ -349,6 +513,9 @@ function paperEdge(b: Brush, size: number, round = 0): void {
 }
 
 const byId = new Map(FRAMES.map((f) => [f.id, f]));
+/** Písma, která rámeček potřebuje mít načtená. */
+export const frameFonts = (id: string): FontId[] => byId.get(id)?.fonts ?? [];
+export const FRAME_FONTS: FontId[] = [...new Set(FRAMES.flatMap((f) => f.fonts ?? []))];
 interface Framed { w: number; h: number; frm?: PhotoFrame; bw?: number }
 /** Okraj ze Stylu jde kolem rámečku; rámeček i s fotkou se o něj zmenší. */
 export const edgeAround = (l: Framed): number => (l.frm && byId.has(l.frm.id) ? Math.min(l.bw ?? 0, Math.min(l.w, l.h) * 0.4) : 0);
@@ -361,13 +528,18 @@ export function paneOf(l: Framed): Pane {
   const { w, h } = inside(l), u = Math.min(w, h) * l.frm!.k, i = f.inset(w >= h);
   return { x: ((i.l - i.r) * u) / 2, y: ((i.t - i.b) * u) / 2, w: Math.max(1, w - (i.l + i.r) * u), h: Math.max(1, h - (i.t + i.b) * u) };
 }
+const brush = (ctx: Ctx, l: Framed, rnd: () => number): Brush => { const { w, h } = inside(l); return { ctx, w, h, u: Math.min(w, h), p: paneOf(l), rnd, wide: w >= h, n: l.frm!.n ?? 1 + Math.floor(rnd() * 36) }; };
+/** Obrys rámečku s otvory, kterými je vidět pozadí; u plných rámečků nic. */
+export function lacePath(ctx: Ctx, l: Framed): ((c: Ctx) => void) | null {
+  const f = l.frm && byId.get(l.frm.id);
+  return f?.body ? f.body(brush(ctx, l, () => 0)) : null;
+}
 /** Počátek je ve středu fotky. */
 export function drawFrame(ctx: Ctx, l: Framed, rnd: () => number): void {
   const f = l.frm && byId.get(l.frm.id);
   if (!f) return;
-  const { w, h } = inside(l);
   ctx.save();
-  f.draw({ ctx, w, h, u: Math.min(w, h), p: paneOf(l), rnd, wide: w >= h, n: l.frm!.n ?? 1 + Math.floor(rnd() * 36) });
+  f.draw(brush(ctx, l, rnd));
   ctx.restore();
 }
 

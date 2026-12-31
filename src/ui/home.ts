@@ -2,12 +2,13 @@ import { panPic, strip } from '../strip';
 import { dropPreviews } from '../assets';
 import { loadFonts } from '../fonts';
 import { layoutFrame, setGrid } from '../grid';
-import { emptyDoc, frameH, framesLabel, FRAME_W, uid, plural, type Doc, type Project, type Ratio } from '../model';
+import { emptyDoc, frameH, framesLabel, FRAME_W, uid, plural, type Doc, type PhotoLayer, type Project, type Ratio } from '../model';
 import { collectGarbage, deleteProject, listProjects, persist, putCover, putProject, type ProjectRec } from '../store';
 import { backupSheet } from './backup-sheet';
 import { confirmSheet, dispose, h, icon, iconButton, sheet, toast, segmented } from './dom';
 import { formatPicker } from './format-picker';
 import { coverFromStore } from '../cover';
+import { grainJobs } from '../effects';
 import { drawSlice } from '../render';
 import { fromTemplate, ownTemplate, saveTemplate, TEMPLATES, type Template } from '../templates';
 import { normalize, withoutPhotos } from '../ops';
@@ -101,11 +102,25 @@ export async function renderHome(root: HTMLElement, go: (id: string) => void): P
   try {
     await refresh();
     void collectGarbage().catch(() => undefined);
+    warmUp(scroller, projects);
   } catch {
     scroller.replaceChildren(wordmark(), h('div', { class: 'empty' },
       h('h2', null, 'Úložiště není dostupné'),
       h('p', null, 'Prohlížeč nedovolil uložit projekty. V\u00a0Safari vypni anonymní panel a otevři appku znovu.')));
   }
+}
+
+/** V klidu připraví zrno pro nejbližší projekty, aby na něj nečekalo první otevření. */
+function warmUp(scroller: HTMLElement, projects: ProjectRec[]): void {
+  const jobs = grainJobs(projects.slice(0, 12).flatMap((p) => p.doc.layers.filter((l) => l.type === 'photo' && l.asset) as PhotoLayer[]));
+  let busy = 0;
+  for (const t of ['pointerdown', 'scroll']) scroller.addEventListener(t, () => { busy = Date.now(); }, { passive: true, capture: true });
+  const next = () => {
+    if (!jobs.length || !scroller.isConnected) return;
+    if (Date.now() - busy > 600) jobs.shift()!();
+    setTimeout(next, 250);
+  };
+  setTimeout(next, 500);
 }
 
 function installHint(): HTMLElement {

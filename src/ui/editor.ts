@@ -11,6 +11,7 @@ import { duplicateLayer, fontsOf, normalize, panorama, removeLayer, setRatio } f
 import { keepLook, keptLook, lookOf, plainLook, sameLook, wear, type Look } from '../look';
 import { hold, onLight, prepare, rest, stopAll } from '../light';
 import { dropPlayers, refresh } from '../players';
+import { FRAME_FONTS } from '../frames';
 import { drawLayer, layerBounds, sizeOf } from '../render';
 import { newShape, SHAPE_GROUPS } from '../shapes';
 import { Stage } from '../stage';
@@ -37,9 +38,10 @@ export async function renderEditor(root: HTMLElement, id: string, goHome: () => 
   const found = await getProject(id);
   if (!found) { goHome(); return; }
   const rec: ProjectRec = { ...found, doc: normalize(found.doc) };
-  await loadFonts(fontsOf(rec.doc));
-  const missing = await loadPreviews(assetsOf(rec)) + await lostVideos(rec.doc.layers);
-  if (missing) toast(`${plural(missing, 'soubor chybí', 'soubory chybí', 'souborů chybí')} v úložišti telefonu. Přidej je znovu.`, { ms: 6000 });
+  // čeká se jen na fotky, které budou hned vidět; zbytek se dočte, když už se dá pracovat
+  const near = rec.doc.layers.flatMap((l) => (l.type === 'photo' && l.asset && layerBounds(l).l < FRAME_W * 1.3 ? [l.asset] : []));
+  await Promise.all([loadFonts([...fontsOf(rec.doc), ...FRAME_FONTS]), loadPreviews(near)]);
+  let here = true;
 
   const ed = new EditorState(rec.doc);
   let panel: PanelId | null = null;
@@ -66,6 +68,7 @@ export async function renderEditor(root: HTMLElement, id: string, goHome: () => 
       iconButton('play', 'Náhled', () => { quiet(); rest(true); openPreview(ed.doc, stage.frame, (i) => { rest(false); stage.showFrame(i); }); }),
       h('button', { type: 'button', class: 'btn btn-main', onclick: () => { quiet(); exportSheet(ed.doc, rec.name, (reel) => { ed.apply({ ...ed.doc, reel }); }, hold); } }, 'Export')),
     host, tray, bar);
+  dispose(root);
   root.replaceChildren(shell);
 
   // ---------- ukládání ----------
@@ -590,7 +593,8 @@ export async function renderEditor(root: HTMLElement, id: string, goHome: () => 
       dpr = Math.min(window.devicePixelRatio || 1, 3);
       miniCanvas.width = Math.round(W * dpr);
       miniCanvas.height = Math.round(H * dpr);
-      paint();
+      // při otevření má přednost plátno
+      if (flat) paint(); else busy ||= window.setTimeout(paint, 60);
     };
     const go = (e: PointerEvent) => {
       const b = box(), r = miniCanvas.getBoundingClientRect();
@@ -632,6 +636,7 @@ export async function renderEditor(root: HTMLElement, id: string, goHome: () => 
   window.addEventListener('resize', onResize);
 
   function cleanup(): void {
+    here = false;
     off();
     unwait();
     offSaving();
@@ -651,4 +656,8 @@ export async function renderEditor(root: HTMLElement, id: string, goHome: () => 
 
   update();
   if (!thumbDoc) later();
+  void (async () => {
+    const missing = await loadPreviews(assetsOf(rec), () => here, () => { if (here) { stage.redraw(); mini.soon(); } }) + (here ? await lostVideos(rec.doc.layers) : 0);
+    if (here && missing) toast(`${plural(missing, 'soubor chybí', 'soubory chybí', 'souborů chybí')} v úložišti telefonu. Přidej je znovu.`, { ms: 6000 });
+  })().catch((e: unknown) => console.warn(e));
 }

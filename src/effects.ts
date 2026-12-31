@@ -3,8 +3,9 @@
  * Rozměry jsou v jednotkách plátna a náhoda vychází z id fotky, takže editor
  * i export kreslí totéž. U videa `phase` (24× za sekundu) mění rozmístění.
  */
+import { drawnLook, isGrey } from './adjust';
 import { GRAIN_STEPS, grainTile, TILE } from './develop';
-import type { Adjust } from './model';
+import type { Adjust, PhotoLayer } from './model';
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -23,12 +24,27 @@ export function random(seed: number): () => number {
   };
 }
 
+const grainStep = (size = 0.2): number => Math.round(Math.min(1, size) * (GRAIN_STEPS - 1));
+/**
+ * Předlohy zrna, které fotky v projektech potřebují. Každá se počítá jednou za spuštění a chvilku to trvá,
+ * proto se připraví předem.
+ */
+export function grainJobs(layers: PhotoLayer[]): (() => void)[] {
+  const jobs = new Map<string, () => void>(), add = (kind: 'color' | 'mono', step: number) => jobs.set(`${kind}${step}`, () => void grainTile(kind, step));
+  for (const l of layers) {
+    const fx = drawnLook(l);
+    if (l.frm) add('mono', 3);
+    if (fx?.gr) add(isGrey(l) ? 'mono' : 'color', grainStep(fx.grs));
+  }
+  return [...jobs.values()].slice(0, 3);
+}
+
 /** Počítá se s tím, že plocha už je oříznutá na tvar fotky a počátek je v jejím středu. */
 export function drawEffects(ctx: Ctx, w: number, h: number, a: Adjust, id: string, phase: number, mono = false): void {
   const seed = seedOf(id);
   if (a.leak) leak(ctx, w, h, a.leak, seed, phase);
   if (a.vig) vignette(ctx, w, h, a.vig);
-  if (a.gr) grain(ctx, w, h, a.gr, a.grs ?? 0.2, mono, phase);
+  if (a.gr) grain(ctx, w, h, a.gr, a.grs, mono, phase);
   if (a.dust) dust(ctx, w, h, a.dust, seed + Math.floor(phase / 3) * 7919);
   if (a.scr) scratches(ctx, w, h, a.scr, seed + Math.floor(phase / 4) * 104729);
 }
@@ -42,8 +58,8 @@ function vignette(ctx: Ctx, w: number, h: number, v: number): void {
 }
 
 /** `soft-light` nechává bílou a černou čisté a nejvíc zrna dá do středních tónů, stejně jako film. */
-function grain(ctx: Ctx, w: number, h: number, v: number, size: number, mono: boolean, phase: number): void {
-  const sx = (phase * 197) % TILE, sy = (phase * 311) % TILE, step = Math.round(Math.min(1, size) * (GRAIN_STEPS - 1));
+function grain(ctx: Ctx, w: number, h: number, v: number, size: number | undefined, mono: boolean, phase: number): void {
+  const sx = (phase * 197) % TILE, sy = (phase * 311) % TILE, step = grainStep(size);
   ctx.save();
   ctx.globalCompositeOperation = 'soft-light';
   ctx.globalAlpha *= 0.1 + 0.9 * v;

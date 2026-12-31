@@ -5,7 +5,7 @@
 import { boundsOf, type Box } from './geometry';
 import { drawnLook, isGrey } from './adjust';
 import { drawEffects, random, seedOf } from './effects';
-import { drawDate, drawFrame, edgeAround, paneOf } from './frames';
+import { drawDate, drawFrame, edgeAround, lacePath, paneOf } from './frames';
 import { cssFont, fontDef } from './fonts';
 import { layoutText } from './text';
 import { dark, TINTS } from './theme';
@@ -88,8 +88,20 @@ function drawPhoto(ctx: Ctx, l: PhotoLayer, pic: Pic, slots: boolean, flat?: Fla
     ctx.shadowBlur = SHADOW * (0.4 + 0.6 * l.sh) * k; // stín se nezvětšuje s transformací
     ctx.shadowOffsetY = SHADOW * 0.28 * l.sh * k;
     ctx.fillStyle = l.bw ? l.bc ?? '#FFFFFF' : p ? '#101010' : '#888888';
-    maskPath(ctx, l, p && !ring ? -0.02 * Math.min(l.w, l.h) : -1);
-    ctx.fill();
+    const lace = p && !ring ? lacePath(ctx, l) : null;
+    if (lace) {
+      // otvory musí zůstat průhledné: plný tvar leží daleko mimo a sem dopadne jen jeho stín
+      const m = ctx.getTransform(), far = 6000;
+      ctx.shadowOffsetX += far * m.a;
+      ctx.shadowOffsetY += far * m.b;
+      ctx.translate(-far, 0);
+      ctx.beginPath();
+      lace(ctx);
+      ctx.fill('evenodd');
+    } else {
+      maskPath(ctx, l, p && !ring ? -0.02 * Math.min(l.w, l.h) : -1);
+      ctx.fill();
+    }
     ctx.restore();
   }
   if (cut) {

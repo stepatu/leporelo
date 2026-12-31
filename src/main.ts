@@ -7,10 +7,13 @@ import { renderHome } from './ui/home';
 const root = document.getElementById('app')!;
 
 function home(): void { void renderHome(root, open).catch(fail); }
+let opening = false;
 function open(id: string): void {
-  dispose(root);
-  root.replaceChildren(h('p', { class: 'loading' }, 'Otevírám'));
-  void renderEditor(root, id, home).catch(fail);
+  if (opening) return;
+  opening = true;
+  // projekt je obvykle hned; zpráva se ukáže, jen když ne, aby neproblikla
+  const slow = setTimeout(() => { dispose(root); root.replaceChildren(h('p', { class: 'loading' }, 'Otevírám')); }, 300);
+  void renderEditor(root, id, home).catch(fail).finally(() => { opening = false; clearTimeout(slow); });
 }
 function fail(e: unknown): void {
   console.error(e);

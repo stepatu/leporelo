@@ -54,6 +54,11 @@ export async function smooth(browser, base, device, check) {
     }
     const last = await page.evaluate(() => window.canvasMB());
     check('otevírání dalších projektů nezabírá víc paměti', first < 8 && last < first + 1, `${first.toFixed(1)} → ${last.toFixed(1)} MB`);
+    // chybějící soubor se ohlásí, i když je fotka až na dalším snímku a načítá se dodatečně
+    await page.evaluate(() => new Promise((ok) => { const r = indexedDB.open('leporelo'); r.onsuccess = () => { const tx = r.result.transaction('assets', 'readwrite'), st = tx.objectStore('assets'), q = st.getAllKeys(); q.onsuccess = () => st.delete(q.result.at(-1)); tx.oncomplete = () => { r.result.close(); ok(); }; }; }));
+    await page.locator('.card-open').first().click();
+    await page.locator('.toast', { hasText: '1 soubor chybí' }).waitFor({ timeout: 5000 });
+    check('chybějící fotka z dalšího snímku se ohlásí', true);
     check('hodně projektů: žádná chyba v konzoli', !o.errors.length, o.errors.join(' | '));
   } finally { await o.ctx.close(); }
 }

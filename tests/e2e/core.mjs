@@ -149,6 +149,20 @@ export async function core(page, base, check) {
   });
   check('hotový obrázek vypadá stejně jako přímé kreslení', baked.all && baked.same && baked.worst[1] < 1.2, `nejvíc se liší ${baked.worst[0]}: ${baked.worst[1].toFixed(2)} z 255`);
 
+  // perforací musí být vidět pozadí, a to i když má fotka stín
+  const seen = await page.evaluate(async () => {
+    const { drawLayer } = await import('/src/render.ts'), pic = document.createElement('canvas'); pic.width = 600; pic.height = 450;
+    const at = (id, w, h, x, y, extra = {}) => {
+      const c = document.createElement('canvas'); c.width = c.height = 1000; const q = c.getContext('2d', { willReadFrequently: true }); q.fillStyle = '#ff0000'; q.fillRect(0, 0, 1000, 1000);
+      drawLayer(q, { id: 'dira', type: 'photo', x: 500, y: 500, w, h, rot: 0, mask: 'rect', asset: 'a', iw: 600, ih: 450, cx: 0, cy: 0, cz: 1, frm: { id, k: 1, n: 5 }, ...extra }, pic);
+      const d = q.getImageData(x, y, 1, 1).data; return d[0];
+    };
+    // střed prvního otvoru vlevo u kraje: x = 0,084 šířky, y = půl rozteče
+    const n = Math.round(900 / (0.132 * 600)), y = Math.round(50 + 900 / n / 2), x = Math.round(200 + 0.084 * 600);
+    return [at('perforace', 600, 900, x, y), at('perforace', 900, 600, 950 - (y - 50), x), at('perforace', 600, 900, x, y, { sh: 0.8 }), at('zlata', 600, 900, x, 60 + 20), at('svitek', 600, 900, 795, 500), at('svitek', 600, 900, 795, 500, { sh: 0.8 })];
+  });
+  check('perforací a zářezy je vidět pozadí, i se stínem', seen[0] === 255 && seen[1] === 255 && seen[2] > 60 && seen[2] < 255 && seen[3] < 40 && seen[4] === 255 && seen[5] > 60, seen.join());
+
   // velká záloha se dělí na části, každá drží celé projekty a společná fotka se počítá jednou
   const parts = await page.evaluate(async () => {
     const { planBackup } = await import('/src/backup.ts'), { putAsset } = await import('/src/store.ts');

@@ -2,6 +2,7 @@
 import { TINTS } from './theme';
 import { upgradeLook } from './adjust';
 import type { FontId } from './model';
+import { frameFonts } from './frames';
 import { boundsOf } from './geometry';
 import { frameOf, gridAt, layoutFrame, mapLeaves, shape, syncGrids } from './grid';
 import {
@@ -141,7 +142,7 @@ export function panorama(doc: Doc, p: PhotoLayer, frame: number): Doc {
   return { ...d, layers: [layer, ...d.layers] };
 }
 
-export const fontsOf = (doc: Doc): FontId[] => [...new Set(doc.layers.flatMap((l) => (l.type === 'text' ? [l.font] : l.type === 'photo' && l.date ? ['stroj' as const] : [])))];
+export const fontsOf = (doc: Doc): FontId[] => [...new Set(doc.layers.flatMap((l) => (l.type === 'text' ? [l.font] : l.type === 'photo' ? [...(l.date ? ['stroj' as const] : []), ...(l.frm ? frameFonts(l.frm.id) : [])] : [])))];
 
 /** Všechno zůstane, jen místo fotek a videí jsou prázdná místa se stejným vzhledem. */
 export const withoutPhotos = (doc: Doc): Doc => ({

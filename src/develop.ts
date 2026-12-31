@@ -89,27 +89,31 @@ const tiles = new Map<string, HTMLCanvasElement>();
 function field(seed: number, sigma: number): Float32Array {
   let s = seed;
   const rnd = () => { s = (s + 0x6d2b79f5) >>> 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-  const N = TILE, raw = Float32Array.from({ length: N * N }, () => rnd() + rnd() + rnd() - 1.5);
+  const N = TILE, raw = new Float32Array(N * N);
+  for (let i = 0; i < raw.length; i++) raw[i] = rnd() + rnd() + rnd() - 1.5;
   const soften = (src: Float32Array, sg: number): Float32Array => {
-    const r = Math.max(1, Math.ceil(sg * 2.6)), k = Array.from({ length: 2 * r + 1 }, (_, i) => Math.exp(-((i - r) ** 2) / (2 * sg * sg))), sum = k.reduce((p, q) => p + q, 0);
-    let a = src, b = new Float32Array(N * N);
-    for (const down of [false, true]) {
-      const out = down ? new Float32Array(N * N) : b;
-      for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-        let v = 0;
-        for (let i = -r; i <= r; i++) v += k[i + r] * (down ? a[((y + i + N) % N) * N + x] : a[y * N + ((x + i + N) % N)]);
-        out[y * N + x] = v / sum;
-      }
-      a = out;
-      b = out;
+    const r = Math.max(1, Math.ceil(sg * 2.6)), k = Float64Array.from({ length: 2 * r + 1 }, (_, i) => Math.exp(-((i - r) ** 2) / (2 * sg * sg))), sum = k.reduce((p, q) => p + q, 0);
+    const a = new Float32Array(N * N), out = new Float32Array(N * N), line = new Float32Array(N + 2 * r), acc = new Float64Array(N);
+    // vodorovně: řádek s přesahem z druhé strany, ať se nemusí hlídat okraj
+    for (let y = 0; y < N; y++) {
+      const o = y * N;
+      for (let x = 0; x < line.length; x++) line[x] = src[o + ((x - r + N) % N)];
+      for (let x = 0; x < N; x++) { let v = 0; for (let i = 0; i < k.length; i++) v += k[i] * line[x + i]; a[o + x] = v / sum; }
     }
-    return a;
+    // svisle: sčítají se celé řádky, v paměti leží za sebou
+    for (let y = 0; y < N; y++) {
+      acc.fill(0);
+      for (let i = -r; i <= r; i++) { const o = ((y + i + N) % N) * N, q = k[i + r]; for (let x = 0; x < N; x++) acc[x] += q * a[o + x]; }
+      for (let x = 0; x < N; x++) out[y * N + x] = acc[x] / sum;
+    }
+    return out;
   };
   const sharp = soften(raw, sigma), wide = soften(raw, sigma * 2);
   let sum = 0;
   for (let i = 0; i < sharp.length; i++) { sharp[i] -= wide[i] * 0.75; sum += sharp[i] * sharp[i]; }
   const inv = 1 / Math.sqrt(sum / sharp.length);
-  return sharp.map((v) => v * inv);
+  for (let i = 0; i < sharp.length; i++) sharp[i] *= inv;
+  return sharp;
 }
 
 /**
