@@ -243,6 +243,7 @@ export function drawLayer(ctx: Ctx, l: Layer, pic: Pic, slots = true, flat?: Fla
  */
 export function drawSlice(
   ctx: Ctx, doc: Doc, getPic: GetPic, fromX: number, width: number, k: number, slots = true, phase?: (l: PhotoLayer) => number, over = false,
+  /** nakreslí fotku z hotového obrázku, když ho má */ ready?: (ctx: Ctx, l: PhotoLayer) => boolean,
 ): void {
   const H = frameH(doc.ratio);
   ctx.save();
@@ -257,6 +258,7 @@ export function drawSlice(
   for (const l of doc.layers) {
     const b = layerBounds(l);
     if (b.l >= view.r || b.r <= view.l || b.t >= view.b || b.b <= view.t) continue;
+    if (l.type === 'photo' && ready?.(ctx, l)) continue;
     drawLayer(ctx, l, l.type === 'photo' && l.asset ? getPic(l) : null, slots, undefined, l.type === 'photo' && phase ? phase(l) : 0);
   }
   ctx.restore();

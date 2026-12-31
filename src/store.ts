@@ -84,6 +84,12 @@ export const listProjects = async (): Promise<ProjectRec[]> =>
   (await run<ProjectRec[]>('projects', 'readonly', (tx) => tx.objectStore('projects').getAll()))
     .sort((a, b) => b.updated - a.updated);
 
+/** Uloží jen náhled; projekt mezitím mohl někdo přejmenovat nebo upravit. */
+export const putCover = (id: string, cover: ArrayBuffer, coverAt: number): Promise<void> => run<void>('projects', 'readwrite', (tx) => {
+  const st = tx.objectStore('projects'), q = st.get(id);
+  q.onsuccess = () => { if (q.result) st.put({ ...q.result, cover, coverAt }); };
+});
+
 export const putAsset = (a: AssetRec) => run('assets', 'readwrite', (tx) => { tx.objectStore('assets').put(a); });
 export async function getAsset(id: string): Promise<AssetRec | undefined> {
   const rec = await run<(Omit<AssetRec, 'video' | 'light'> & { video?: Blob | ArrayBuffer; light?: Blob | ArrayBuffer }) | undefined>('assets', 'readonly', (tx) => tx.objectStore('assets').get(id));

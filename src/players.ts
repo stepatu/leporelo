@@ -154,9 +154,9 @@ export function setSound(on: boolean): void {
 }
 
 /** Aktuální záběr videa; dokud není připravený, poslouží náhled. */
-export function livePic(l: PhotoLayer): CanvasImageSource | null {
+export function livePic(l: PhotoLayer, area?: number): CanvasImageSource | null {
   const p = l.video ? players.get(l.id) : undefined;
-  if (!p || p.asset !== l.asset || p.el.readyState < 2 || !p.el.videoWidth) return layerPic(l);
+  if (!p || p.asset !== l.asset || p.el.readyState < 2 || !p.el.videoWidth) return layerPic(l, area);
   if (!l.adj?.blur && !needsPixels(l)) return p.el;
   if (l.adj?.blur) {
     const key = lookKey(l);

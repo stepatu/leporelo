@@ -1,9 +1,10 @@
 import { layerPic } from '../assets';
+import { Baker } from '../bake';
 import { frameH, FRAME_W, type Doc, type PhotoLayer } from '../model';
 import { claim, livePic, phaseOf, setSound, sync } from '../players';
 import { drawSlice, frameLayers, layerBounds } from '../render';
 import { drawChrome, outside, type Chrome } from '../chrome';
-import { h, icon, iconButton, segmented } from './dom';
+import { dispose, h, icon, iconButton, segmented } from './dom';
 
 /** Náhled: snímky těsně vedle sebe, listuje se přirozeným přejížděním. Videa na aktuálním snímku běží. */
 export function openPreview(doc: Doc, start: number, onClose: (frame: number) => void): void {
@@ -39,6 +40,7 @@ export function openPreview(doc: Doc, start: number, onClose: (frame: number) =>
     drawChrome(x, chrome, cur, doc.frames);
   };
 
+  const baker = new Baker(24e6, layerPic);
   // u snímku s videem se fotky a texty pod ním nakreslí jen jednou, pak už se mění jen video
   let under: { j: number; w: number; canvas: HTMLCanvasElement; from: number } | null = null;
   const paint = (j: number, live: boolean) => {
@@ -53,9 +55,10 @@ export function openPreview(doc: Doc, start: number, onClose: (frame: number) =>
       drawSlice(canvas.getContext('2d')!, { ...doc, layers: doc.layers.slice(0, from) }, layerPic, j * FRAME_W, FRAME_W, k, false);
       under = { j, w: c.width, canvas, from };
     }
+    baker.next();
     x.setTransform(1, 0, 0, 1, 0, 0);
     x.drawImage(under.canvas, 0, 0);
-    drawSlice(x, { ...doc, layers: doc.layers.slice(under.from) }, livePic, j * FRAME_W, FRAME_W, k, false, phaseOf, true);
+    drawSlice(x, { ...doc, layers: doc.layers.slice(under.from) }, livePic, j * FRAME_W, FRAME_W, k, false, phaseOf, true, (ctx, l) => baker.draw(ctx, l));
   };
   const show = (i: number) => {
     if (i === cur) return;
@@ -89,7 +92,9 @@ export function openPreview(doc: Doc, start: number, onClose: (frame: number) =>
   dlg.addEventListener('close', () => {
     sync([], false, () => undefined, 'preview');
     claim(false);
-    slides.forEach((c) => { c.width = 0; });
+    dispose(dlg);
+    if (under) under.canvas.width = 0;
+    baker.clear();
     dlg.remove();
     onClose(cur);
   });

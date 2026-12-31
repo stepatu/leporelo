@@ -20,6 +20,11 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Props<K>
   return el;
 }
 
+/** Uvolní plátna v části stránky, která se odkládá. iOS by jejich paměť sám vrátil až po dlouhé době a appka by se zasekávala. */
+export function dispose(root: ParentNode, keep?: HTMLCanvasElement): void {
+  for (const c of root.querySelectorAll('canvas')) if (c !== keep) c.width = c.height = 0;
+}
+
 export function icon(name: IconName, size = 24): SVGSVGElement {
   const t = document.createElement('template');
   t.innerHTML = `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[name]}</svg>`;
@@ -135,6 +140,7 @@ export function sheet(title: string, body: Node[], opts: { full?: boolean; onClo
     if (box) document.body.append(box);
     dlg.remove();
     opts.onClose?.();
+    dispose(dlg);
   });
   dlg.addEventListener('click', (e) => { if (e.target === dlg && !locked()) close(); });
   dragToClose(dlg, panel, close, locked);

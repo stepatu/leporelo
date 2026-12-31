@@ -87,8 +87,8 @@ button:disabled { opacity: .32; cursor: default; }
 .cards.sorting .card-more, .cards.sorting .card-tag { opacity: 0; }
 .card-open { display: block; width: 100%; height: 100%; }
 .card-pic { display: block; width: 100%; height: 100%; background: var(--board-2); }
-.card-pic canvas { display: block; width: 100%; height: 100%; object-fit: cover; }
-.card-open:active canvas { opacity: .8; }
+.card-pic img { display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; -webkit-touch-callout: none; }
+.card-open:active img { opacity: .8; }
 .card-more { position: absolute; right: 2px; top: 2px; color: #fff; }
 .card-more::before { content: ""; position: absolute; inset: 7px; border-radius: 50%; background: rgba(18, 15, 24, .58); }
 .card-more svg { position: relative; width: 18px; }

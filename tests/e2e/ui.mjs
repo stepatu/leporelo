@@ -455,7 +455,7 @@ export async function editing(browser, base, device, check, { goOffline }) {
   await page.getByLabel('Zpět na přehled').click();
   await page.waitForSelector('.card');
   const rec = (await saved(page))[0];
-  check('projekt má čtvercový náhled v mřížce', rec.cover > 1000 && await page.locator('.card-pic canvas').first().evaluate((c) => c.width === c.height));
+  check('projekt má čtvercový náhled v mřížce', rec.cover > 1000 && await page.locator('.card-pic img').first().evaluate((c) => c.decode().then(() => c.naturalWidth === c.naturalHeight && c.naturalWidth > 300)));
   await page.evaluate(() => navigator.serviceWorker.ready);
   await page.reload();
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null);

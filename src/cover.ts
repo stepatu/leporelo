@@ -19,6 +19,12 @@ export async function coverOf(doc: Doc): Promise<ArrayBuffer> {
   return blob.arrayBuffer();
 }
 
+/** Je na prvním snímku pořád totéž? Vrstvy jsou neměnné, stačí porovnat odkazy. */
+export function sameCover(a: Doc, b: Doc): boolean {
+  const x = frameLayers(a, 0), y = frameLayers(b, 0);
+  return a.bg === b.bg && a.ratio === b.ratio && x.length === y.length && x.every((l, i) => l === y[i]);
+}
+
 /** Pro projekty z dřívějška, které čtvercový náhled ještě nemají. */
 export async function coverFromStore(doc: Doc): Promise<ArrayBuffer> {
   await loadFonts(fontsOf(doc));

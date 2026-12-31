@@ -1,5 +1,5 @@
 /** Dvouřádkové panely nad lištou: nahoře záložky, dole posuvník nebo výběr. */
-import { h, icon } from './dom';
+import { dispose, h, icon } from './dom';
 import type { IconName } from './icons';
 
 export interface Tab { id: string; label: string; body: () => { el: HTMLElement; sync?: () => void } }
@@ -23,6 +23,7 @@ export function tabTray(tabs: Tab[], start: string, onTab: (id: string) => void,
     cur = id;
     onTab(id);
     btns.forEach((b, i) => b.setAttribute('aria-pressed', String(tabs[i].id === id)));
+    dispose(hold);
     body = tabs.find((t) => t.id === id)!.body();
     hold.replaceChildren(body.el);
     body.sync?.();

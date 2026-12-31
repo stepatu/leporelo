@@ -1,6 +1,6 @@
 import { takenAt } from './exif';
 import { applyLook, lookKey, needsPixels } from './adjust';
-import { develop, type Dev } from './develop';
+import { blank, develop, type Dev } from './develop';
 import { MAX_CLIP, uid, type PhotoLayer, type VideoClip } from './model';
 import { getAsset, putAsset, putVideo, type AssetRec } from './store';
 
@@ -147,9 +147,13 @@ async function resized(src: Source, area: number, type: string, q: number): Prom
 }
 
 const previews = new Map<string, HTMLImageElement>();
+/** fotky s průhledností (ukládají se jako PNG) */
+const clear = new Set<string>();
 const keepUrl = async (id: string, blob: Blob): Promise<void> => {
+  if (blob.type === 'image/png') clear.add(id);
   previews.set(id, (await decode(blob)).img);
 };
+export const seeThrough = (id: string): boolean => clear.has(id);
 
 export const preview = (id: string): HTMLImageElement | null => previews.get(id) ?? null;
 
@@ -252,14 +256,41 @@ export async function importPhoto(file: File): Promise<{ id: string; w: number; 
 interface Tuned { key: string; canvas: HTMLCanvasElement; dev?: Dev }
 const tuned = new Map<string, Tuned>();
 let raw: { asset: string; data: ImageData } | null = null;
-const TUNED_MAX = 24;
+const TUNED_MAX = 16;
 
-/** Náhled fotky včetně úprav. Přepočítá se, jen když se úpravy změní. */
-export function layerPic(l: PhotoLayer): CanvasImageSource | null {
+/** Zmenšené předlohy pro minimapu a oddálený pohled; plné náhledy by se kvůli nim počítaly zbytečně. */
+const SMALL = 90_000;
+const smalls = new Map<string, Dev>();
+let scratch: Dev | null = null;
+/** Vrací společné plátno, které platí jen do dalšího volání. */
+function smallPic(img: HTMLImageElement, l: PhotoLayer): HTMLCanvasElement {
+  let base = smalls.get(l.asset!);
+  if (!base) {
+    const s = fitArea(img.naturalWidth, img.naturalHeight, SMALL);
+    base = blank();
+    base.canvas.width = s.w;
+    base.canvas.height = s.h;
+    base.ctx.imageSmoothingQuality = 'high';
+    base.ctx.drawImage(img, 0, 0, s.w, s.h);
+    smalls.set(l.asset!, base);
+  }
+  const { width: w, height: h } = base.canvas;
+  if (l.adj?.blur) return (scratch = develop(base.canvas, w, h, l, scratch ?? undefined)).canvas;
+  scratch ??= blank();
+  if (scratch.canvas.width !== w || scratch.canvas.height !== h) { scratch.canvas.width = w; scratch.canvas.height = h; }
+  const d = base.ctx.getImageData(0, 0, w, h);
+  applyLook(d.data, d.data, l);
+  scratch.ctx.putImageData(d, 0, 0);
+  return scratch.canvas;
+}
+
+/** Náhled fotky včetně úprav. Přepočítá se, jen když se úpravy změní. `area` = kolik pixelů z ní stačí. */
+export function layerPic(l: PhotoLayer, area = Infinity): CanvasImageSource | null {
   const img = l.asset ? preview(l.asset) : null;
   if (!img || !l.asset || !(l.adj?.blur || needsPixels(l))) return img;
   const key = `${l.asset}|${lookKey(l)}`, hit = tuned.get(l.id);
   if (hit?.key === key) return hit.canvas;
+  if (area < SMALL * 1.2) return smallPic(img, l);
   if (l.adj?.blur) {
     if (hit && !hit.dev) freeCanvas(hit.canvas);
     const dev = develop(img, img.naturalWidth, img.naturalHeight, l, hit?.dev);
@@ -309,8 +340,13 @@ export async function loadPreviews(ids: string[]): Promise<number> {
 }
 
 export function dropPreviews(): void {
-  for (const img of previews.values()) URL.revokeObjectURL(img.src);
+  for (const img of previews.values()) { URL.revokeObjectURL(img.src); img.src = ''; }
   previews.clear();
+  clear.clear();
+  for (const d of smalls.values()) freeCanvas(d.canvas);
+  smalls.clear();
+  if (scratch) freeCanvas(scratch.canvas);
+  scratch = null;
   for (const t of tuned.values()) freeCanvas(t.canvas);
   tuned.clear();
   raw = null;

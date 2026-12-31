@@ -1,17 +1,19 @@
 /** Řada snímků vedle sebe: minimapa, karty projektů a náhled rozložení. */
 import { makeCanvas } from './assets';
+import type { Baker } from './bake';
 import { frameH, FRAME_W, stripW, type Doc } from './model';
 import { drawSlice, type GetPic } from './render';
 import { ink } from './theme';
 
 /** Celý pás jako malé ploché plátno. */
-export function strip(doc: Doc, height: number, getPic: GetPic, reuse?: HTMLCanvasElement): HTMLCanvasElement {
+export function strip(doc: Doc, height: number, getPic: GetPic, reuse?: HTMLCanvasElement, baker?: Baker): HTMLCanvasElement {
   const k = height / frameH(doc.ratio);
   const w = Math.max(1, Math.round(stripW(doc) * k)), h = Math.round(height);
   let c = reuse;
   if (!c) [c] = makeCanvas(w, h);
   else if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
-  drawSlice(c.getContext('2d')!, doc, getPic, 0, FRAME_W * doc.frames, k);
+  baker?.next();
+  drawSlice(c.getContext('2d')!, doc, getPic, 0, FRAME_W * doc.frames, k, true, undefined, false, baker && ((ctx, l) => baker.draw(ctx, l)));
   return c;
 }
 

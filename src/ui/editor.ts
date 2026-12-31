@@ -15,9 +15,10 @@ import { drawLayer, layerBounds, sizeOf } from '../render';
 import { newShape, SHAPE_GROUPS } from '../shapes';
 import { Stage } from '../stage';
 import { assetsOf, getProject, putProject, type ProjectRec } from '../store';
-import { coverOf } from '../cover';
+import { Baker } from '../bake';
+import { coverOf, sameCover } from '../cover';
 import { arrangeSheet, itemsLabel } from './arrange-sheet';
-import { h, icon, iconButton, segmented, sheet, toast } from './dom';
+import { dispose, h, icon, iconButton, segmented, sheet, toast } from './dom';
 import { exportSheet } from './export-sheet';
 import { formatPicker } from './format-picker';
 import type { IconName } from './icons';
@@ -74,7 +75,7 @@ export async function renderEditor(root: HTMLElement, id: string, goHome: () => 
     if (doc !== savedDoc) { rec.doc = doc; rec.updated = Date.now(); }
     else if (!withThumb || thumbDoc === doc) return;
     if (withThumb && thumbDoc !== doc) {
-      rec.cover = await coverOf(doc);
+      if (!thumbDoc || !sameCover(thumbDoc, doc)) rec.cover = await coverOf(doc);
       rec.coverAt = rec.updated;
       thumbDoc = doc;
     }
@@ -86,7 +87,8 @@ export async function renderEditor(root: HTMLElement, id: string, goHome: () => 
     }
   };
   const flush = () => { clearTimeout(timer); return write(true); };
-  const later = () => { clearTimeout(timer); timer = window.setTimeout(() => void write(true), 700); };
+  // obsah hned, náhled na úvodní obrazovku až když se chvíli nic neděje
+  const later = () => { clearTimeout(timer); timer = window.setTimeout(() => { timer = window.setTimeout(() => void write(true), 1800); void write(false); }, 700); };
   // při odchodu z appky není čas na náhled, hlavní je uložit obsah
   const onHide = () => { if (document.visibilityState === 'hidden') { clearTimeout(timer); void write(false); } };
   document.addEventListener('visibilitychange', onHide);
@@ -393,6 +395,7 @@ export async function renderEditor(root: HTMLElement, id: string, goHome: () => 
     if (key && key === panelKey) { open?.sync(); return; }
     panelKey = key;
     open = makePanel(l, frame);
+    dispose(tray, miniCanvas);
     tray.classList.toggle('tall', !!open?.tall);
     tray.classList.toggle('extra', !!open?.extra);
     if (open) { tray.replaceChildren(open.el); open.sync(); } else { tray.replaceChildren(miniCanvas); mini.resize(); }
@@ -558,6 +561,7 @@ export async function renderEditor(root: HTMLElement, id: string, goHome: () => 
   const mini = (() => {
     const ctx = miniCanvas.getContext('2d')!;
     let flat: HTMLCanvasElement | null = null, W = 0, H = 0, dpr = 1, busy = 0;
+    const small = (l: PhotoLayer) => layerPic(l, 0), baker = new Baker(8e6, small, true);
     const box = () => fitRow(ed.doc.frames, frameH(ed.doc.ratio) / FRAME_W, W - 24, H - 14, 48);
     const compose = () => {
       if (!flat || !W || !miniCanvas.isConnected) return;
@@ -576,7 +580,7 @@ export async function renderEditor(root: HTMLElement, id: string, goHome: () => 
     const paint = () => {
       busy = 0;
       if (!W || !miniCanvas.isConnected) return;
-      flat = strip(ed.doc, Math.min(150, Math.round(box().ph * dpr)), layerPic, flat ?? undefined);
+      flat = strip(ed.doc, Math.min(150, Math.round(box().ph * dpr)), small, flat ?? undefined, baker);
       compose();
     };
     const resize = () => {
@@ -594,7 +598,8 @@ export async function renderEditor(root: HTMLElement, id: string, goHome: () => 
     };
     miniCanvas.addEventListener('pointerdown', (e) => { try { miniCanvas.setPointerCapture(e.pointerId); } catch { /* nevadí */ } go(e); });
     miniCanvas.addEventListener('pointermove', (e) => { if (e.buttons || e.pointerType === 'touch') go(e); });
-    return { compose, resize, soon: () => { busy ||= window.setTimeout(paint, 110); } };
+    const free = () => { clearTimeout(busy); baker.clear(); miniCanvas.width = 0; if (flat) flat.width = 0; };
+    return { compose, resize, free, soon: () => { busy ||= window.setTimeout(paint, 110); } };
   })();
 
   // ---------- propojení ----------
@@ -640,6 +645,8 @@ export async function renderEditor(root: HTMLElement, id: string, goHome: () => 
     stopAll();
     dropPlayers();
     dropPreviews();
+    mini.free();
+    dispose(shell);
   }
 
   update();

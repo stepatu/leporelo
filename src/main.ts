@@ -1,6 +1,6 @@
 import './fonts.css';
 import './style.css';
-import { h, toast } from './ui/dom';
+import { dispose, h, toast } from './ui/dom';
 import { renderEditor } from './ui/editor';
 import { renderHome } from './ui/home';
 
@@ -8,6 +8,7 @@ const root = document.getElementById('app')!;
 
 function home(): void { void renderHome(root, open).catch(fail); }
 function open(id: string): void {
+  dispose(root);
   root.replaceChildren(h('p', { class: 'loading' }, 'Otevírám'));
   void renderEditor(root, id, home).catch(fail);
 }

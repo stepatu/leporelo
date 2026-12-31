@@ -1,11 +1,11 @@
 import { panPic, strip } from '../strip';
-import { decode } from '../assets';
+import { dropPreviews } from '../assets';
 import { loadFonts } from '../fonts';
 import { layoutFrame, setGrid } from '../grid';
 import { emptyDoc, frameH, framesLabel, FRAME_W, uid, plural, type Doc, type Project, type Ratio } from '../model';
-import { collectGarbage, deleteProject, listProjects, persist, putProject, type ProjectRec } from '../store';
+import { collectGarbage, deleteProject, listProjects, persist, putCover, putProject, type ProjectRec } from '../store';
 import { backupSheet } from './backup-sheet';
-import { confirmSheet, h, icon, iconButton, sheet, toast, segmented } from './dom';
+import { confirmSheet, dispose, h, icon, iconButton, sheet, toast, segmented } from './dom';
 import { formatPicker } from './format-picker';
 import { coverFromStore } from '../cover';
 import { drawSlice } from '../render';
@@ -33,7 +33,28 @@ function when(t: number): string {
 type Folder = 'projekty' | 'sablony';
 let folder: Folder = 'projekty';
 
-export async function renderHome(root: HTMLElement, open: (id: string) => void): Promise<void> {
+/** Obrázky na dlaždicích. Kreslí je prohlížeč, takže v paměti drží jen ty, které jsou vidět. */
+const faces = new Map<string, { at: number; img: HTMLImageElement }>();
+function face(id: string, at: number, bytes: ArrayBuffer): HTMLImageElement {
+  const hit = faces.get(id);
+  if (hit?.at === at) return hit.img;
+  forget(id);
+  const img = h('img', { alt: '', draggable: false, src: URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' })) });
+  faces.set(id, { at, img });
+  return img;
+}
+function forget(id: string): void {
+  const f = faces.get(id);
+  if (f) URL.revokeObjectURL(f.img.src);
+  faces.delete(id);
+}
+
+export async function renderHome(root: HTMLElement, go: (id: string) => void): Promise<void> {
+  const open = (id: string) => {
+    missing = [];
+    go(id);
+    for (const f of [...faces.keys()]) forget(f);
+  };
   await loadFonts();
   const list = h('ul', { class: 'cards' });
   const scroller = h('main', { class: 'home-scroll' });
@@ -55,14 +76,24 @@ export async function renderHome(root: HTMLElement, open: (id: string) => void):
     const all = await listProjects();
     mine = all.filter((p) => p.tpl);
     projects = all.filter((p) => !p.tpl).sort((a, b) => (a.order ?? -1) - (b.order ?? -1));
+    const alive = new Set(projects.map((p) => p.id));
+    for (const id of [...faces.keys()]) if (!alive.has(id)) forget(id);
+    dispose(scroller);
     const kids: Node[] = [h('div', { class: 'home-top' }, wordmark(), h('button', { type: 'button', class: 'link', onclick: () => backupSheet([...projects, ...mine], refresh) }, 'Záloha')), h('div', { class: 'home-tabs' }, tabs.el)];
     if (isIOS && !isStandalone()) kids.push(installHint());
+    missing = [];
     if (folder === 'sablony') kids.push(templateFolder(mine, projects.length, open, refresh));
     else if (projects.length) {
-      missing = [];
       list.replaceChildren(...projects.map((p) => card(p, open, refresh)));
       const todo = missing;
-      void (async () => { for (const job of todo) if (todo === missing) await job().catch(() => undefined); })();
+      void (async () => {
+        for (const job of todo) {
+          if (todo !== missing) return;
+          await job().catch(() => undefined);
+          // fotky po každém projektu ven, jinak by se jich v paměti sešly stovky; otevřený editor už má svoje
+          if (todo === missing) dropPreviews();
+        }
+      })();
       kids.push(list);
     } else kids.push(emptyState());
     scroller.replaceChildren(...kids);
@@ -99,6 +130,7 @@ function demo(): Doc {
 function emptyState(): HTMLElement {
   const s = strip(demo(), 280, () => null);
   const c = panPic(s, s.width, s.height, 4, heightRatio('3:4'), 353, 150);
+  s.width = 0;
   c.setAttribute('aria-hidden', 'true');
   return h('div', { class: 'empty' }, c,
     h('h2', null, 'Víc fotek na snímek, víc snímků v\u00a0řadě'),
@@ -108,15 +140,14 @@ function emptyState(): HTMLElement {
 /** Dlaždice v mřížce: čtverec z prvního snímku a nabídka v rohu. */
 function card(p: ProjectRec, open: (id: string) => void, refresh: () => Promise<void>): HTMLElement {
   const pic = h('span', { class: 'card-pic' }), clips = p.doc.layers.some((l) => l.type === 'photo' && l.video);
-  const show = async (bytes: ArrayBuffer) => {
-    const { img, free } = await decode(new Blob([bytes], { type: 'image/jpeg' })), c = h('canvas', { width: img.naturalWidth, height: img.naturalHeight });
-    c.getContext('2d')!.drawImage(img, 0, 0);
-    c.setAttribute('aria-hidden', 'true');
-    free();
-    pic.replaceChildren(c);
-  };
-  if (p.cover) void show(p.cover).catch(() => undefined);
-  else missing.push(async () => { const cover = await coverFromStore(normalize(p.doc)); await putProject({ ...p, cover, coverAt: p.updated }); await show(cover); });
+  const show = (bytes: ArrayBuffer) => pic.replaceChildren(face(p.id, p.coverAt ?? 0, bytes));
+  if (p.cover) show(p.cover);
+  else missing.push(async () => {
+    const cover = await coverFromStore(normalize(p.doc));
+    await putCover(p.id, cover, p.updated);
+    Object.assign(p, { cover, coverAt: p.updated });
+    show(cover);
+  });
   return h('li', { class: 'card', data: { id: p.id } },
     h('button', { type: 'button', class: 'card-open', aria: { label: `${p.name}, ${framesLabel(p.doc.frames)}, ${p.doc.ratio}, ${when(p.updated)}` }, onclick: () => open(p.id) },
       pic, h('span', { class: 'card-tag', aria: { hidden: 'true' } }, clips && icon('video', 14), p.doc.kind === 'reel' ? 'Reel' : String(p.doc.frames))),

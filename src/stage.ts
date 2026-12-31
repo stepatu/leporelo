@@ -1,4 +1,5 @@
 import { layerPic } from './assets';
+import { Baker } from './bake';
 import { drawChrome, type Chrome } from './chrome';
 import type { EditorState } from './editor-state';
 import { dist, hits, mid, normAngle, pinch, rotate, snapAngle, snapAxis, snapMove, type Pt } from './geometry';
@@ -87,6 +88,8 @@ export class Stage {
   private holdTimer = 0;
   private anim: { x0: number; z0: number; x1: number; z1: number; t0: number } | null = null;
   private even = false;
+  private baker = new Baker(44e6, livePic);
+  private aheadTimer = 0;
 
   /** `pad` leží nad plátnem a přijímá dotyky */
   constructor(private canvas: HTMLCanvasElement, private pad: HTMLElement, private ed: EditorState, private ev: StageEvents) {
@@ -114,6 +117,8 @@ export class Stage {
     cancelAnimationFrame(this.raf);
     clearTimeout(this.tapTimer);
     clearTimeout(this.holdTimer);
+    clearTimeout(this.aheadTimer);
+    this.baker.clear();
     this.canvas.width = 0;
   }
 
@@ -632,6 +637,10 @@ export class Stage {
       ctx.setTransform(dpr * v.z, 0, 0, dpr * v.z, dpr * (this.W / 2 - v.x * v.z), dpr * (this.cy - v.y * v.z));
     const screen = () => ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const pic = (l: Layer) => (l.type === 'photo' && l.asset ? livePic(l) : null);
+    const still = !this.anim && this.g?.kind !== 'zoom';
+    /** hotový obrázek, a když vrstva žádný nemá, tak celá znovu */
+    const put = (l: Layer) => { if (l.type !== 'photo' || !this.baker.draw(ctx, l, still)) drawLayer(ctx, l, pic(l), true, undefined, l.type === 'photo' ? phaseOf(l) : 0); };
+    this.baker.next();
     const clips: PhotoLayer[] = [];
     const cell = !!sel && fixed(sel);
 
@@ -648,7 +657,7 @@ export class Stage {
       ctx.save();
       world();
       ctx.globalAlpha = 0.28;
-      drawLayer(ctx, sel, pic(sel));
+      put(sel);
       ctx.restore();
     }
 
@@ -682,7 +691,7 @@ export class Stage {
         };
       }
       if (l.type === 'photo' && l.video) clips.push(l);
-      drawLayer(ctx, l, pic(l), true, undefined, l.type === 'photo' ? phaseOf(l) : 0);
+      put(l);
       if (l.type === 'photo' && !l.asset) this.drawPlus(l);
     }
     for (let i = 0; i < doc.frames; i++) if (this.blank(i)) this.drawInvite(i, FH);
@@ -727,7 +736,17 @@ export class Stage {
     if (sel && !this.bare && !this.writing && this.g?.kind !== 'swap' && this.g?.kind !== 'page') this.drawSelection(sel);
     if (this.g?.kind === 'swap') this.drawSwap(this.g);
     if (this.g?.kind === 'page' && this.g.to >= 0) this.drawPageDrag(this.g);
+    clearTimeout(this.aheadTimer);
+    if (!this.g && !this.anim && !this.writing) this.aheadTimer = window.setTimeout(this.ahead, 140);
   }
+
+  /** V klidu připraví po jedné fotky těsně za krajem obrazovky, aby se při listování nečekalo. */
+  private ahead = (): void => {
+    if (this.g || this.anim || Math.abs(this.vel) > 0.02 || document.hidden) return;
+    const see = this.visible(), mid = (see.l + see.r) / 2, reach = (see.r - see.l) / 2 + FRAME_W * 1.3, k = this.dpr * this.view.z;
+    const next = this.ed.doc.layers.filter((l): l is PhotoLayer => l.type === 'photo' && Math.abs(l.x - mid) - l.w / 2 < reach).sort((a, b) => Math.abs(a.x - mid) - Math.abs(b.x - mid));
+    if (next.some((l) => this.baker.warm(l, k))) this.aheadTimer = window.setTimeout(this.ahead, 30);
+  };
 
   /** Plus v prázdném rámečku – jen v editoru, nikdy v exportu. */
   private drawPlus(l: PhotoLayer): void {
@@ -867,7 +886,7 @@ export class Stage {
     ctx.fillRect((-src.w * k) / 2 - 3, (-src.h * k) / 2 - 3, src.w * k + 6, src.h * k + 6);
     ctx.shadowColor = 'transparent';
     ctx.scale(k, k);
-    drawLayer(ctx, { ...src, x: 0, y: 0, op: undefined, sh: undefined }, layerPic(src));
+    if (src.sh || !this.baker.draw(ctx, { ...src, x: 0, y: 0 }, false)) drawLayer(ctx, { ...src, x: 0, y: 0, op: undefined, sh: undefined }, layerPic(src));
     ctx.restore();
   }
 
@@ -896,7 +915,8 @@ export class Stage {
     ctx.scale(k, k);
     for (const l of doc.layers) {
       const b = layerBounds(l);
-      if (b.r > g.from * FRAME_W && b.l < (g.from + 1) * FRAME_W) drawLayer(ctx, l, l.type === 'photo' && l.asset ? layerPic(l) : null);
+      if (b.r <= g.from * FRAME_W || b.l >= (g.from + 1) * FRAME_W) continue;
+      if (l.type !== 'photo' || !this.baker.draw(ctx, l, false)) drawLayer(ctx, l, l.type === 'photo' && l.asset ? layerPic(l) : null);
     }
     ctx.restore();
   }

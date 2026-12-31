@@ -3,7 +3,7 @@ import { layerPic } from '../assets';
 import { framePhotos, layoutFrame, MAX_CELLS } from '../grid';
 import { frameH, FRAME_W, MAX_FRAMES, plural, type Doc, type PhotoLayer } from '../model';
 import { frameEmpty, scatter, spread } from '../ops';
-import { h, icon, iconButton, segmented, sheet } from './dom';
+import { dispose, h, icon, iconButton, segmented, sheet } from './dom';
 
 export const photosLabel = (n: number): string => plural(n, 'fotka', 'fotky', 'fotek');
 /** „3 fotky a 1 video“ */
@@ -56,6 +56,7 @@ export function arrangeSheet(doc: Doc, frame: number, photos: PhotoLayer[], onDo
     c.setAttribute('role', 'img');
     c.setAttribute('aria-label', `Náhled: ${plural(k, 'snímek', 'snímky', 'snímků')}`);
     s.width = 0;
+    dispose(view);
     view.replaceChildren(c);
   };
 

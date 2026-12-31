@@ -217,6 +217,7 @@ export const FRAMES: FrameDef[] = [
   } },
   { id: 'okno', name: 'Filmové okno', group: 'film', inset: () => ({ t: 0.1, b: 0.1, l: 0, r: 0 }), draw(b) {
     const { ctx, w, h, u, p, n } = b, k = (h - p.h) / u / 0.2, s = 0.019 * u * k, y = h / 2 - 0.05 * u * k;
+    ctx.beginPath(); ctx.rect(-w / 2, -h / 2, w, h); ctx.clip();
     film({ ...b, p: { ...p, w: p.w + 0.08 * u } }, { r: 0.004, amp: 0.0012 });
     print(ctx, `${n}A`, -w / 2 + 0.04 * u, y, s, CREAM, 0, 'left', 0.66);
     print(ctx, `ZÁBĚR ${n}`, w / 2 - 0.04 * u, y, s, CREAM, 0, 'right', 0.66);

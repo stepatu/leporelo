@@ -126,6 +126,29 @@ export async function core(page, base, check) {
   });
   check('šablony mají tolik snímků a fotek, kolik slibují', !wrong.length, wrong.join('; '));
 
+  // hotový obrázek vrstvy musí vypadat stejně jako přímé kreslení, jinak by fotka při posunu blikla
+  const baked = await page.evaluate(async () => {
+    const { Baker } = await import('/src/bake.ts'), { drawLayer } = await import('/src/render.ts'), { FRAMES } = await import('/src/frames.ts');
+    const pic = document.createElement('canvas'); pic.width = 600; pic.height = 450;
+    const q = pic.getContext('2d'), g = q.createLinearGradient(0, 0, 600, 450);
+    g.addColorStop(0, '#d8b48a'); g.addColorStop(0.5, '#6f7f8c'); g.addColorStop(1, '#2a2320'); q.fillStyle = g; q.fillRect(0, 0, 600, 450);
+    const base = { type: 'photo', x: 540, y: 500, w: 820, h: 640, rot: 0, mask: 'rect', asset: 'zkouska', iw: 600, ih: 450, cx: 0, cy: 0, cz: 1 }, k = 0.62;
+    const kinds = [...FRAMES.map((f) => [f.id, { frm: { id: f.id, k: 1 } }]), ['zrno', { adj: { gr: 0.6 } }], ['vše', { adj: { gr: 0.4, vig: 0.4, dust: 0.4, scr: 0.3, leak: 0.4 }, frm: { id: 'policko', k: 1 } }], ['stín', { sh: 0.7 }], ['rohy a linka', { r: 60, bw: 20, bc: '#ffffff', adj: { vig: 0.5 } }], ['kruh', { mask: 'circle', adj: { gr: 0.5 } }], ['otočená', { rot: 0.3, frm: { id: 'bily', k: 1 } }], ['s datem', { date: '2025-06-14T10:00', adj: { gr: 0.3 } }]];
+    const shot = (draw) => { const c = document.createElement('canvas'); c.width = 700; c.height = 640; const x = c.getContext('2d'); x.fillStyle = '#ffffff'; x.fillRect(0, 0, 700, 640); x.setTransform(k, 0, 0, k, 0, 0); x.imageSmoothingQuality = 'medium'; draw(x); return x.getImageData(0, 0, 700, 640).data; };
+    let worst = ['', 0], used = 0, same = true;
+    for (const [name, extra] of kinds) {
+      const l = { ...base, id: `v-${name}`, ...extra }, b = new Baker(50e6, () => pic);
+      const a = shot((x) => drawLayer(x, l, pic)), c = shot((x) => { if (b.draw(x, l)) used++; });
+      let sum = 0; for (let i = 0; i < a.length; i++) sum += Math.abs(a[i] - c[i]);
+      if (sum / a.length > worst[1]) worst = [name, sum / a.length];
+      // posunutá vrstva jede z hotového, změněná se kreslí přímo
+      same &&= b.draw(document.createElement('canvas').getContext('2d'), { ...l, x: 1 }) && !b.draw(document.createElement('canvas').getContext('2d'), { ...l, w: 700 });
+      b.clear();
+    }
+    return { worst, all: used === kinds.length, same };
+  });
+  check('hotový obrázek vypadá stejně jako přímé kreslení', baked.all && baked.same && baked.worst[1] < 1.2, `nejvíc se liší ${baked.worst[0]}: ${baked.worst[1].toFixed(2)} z 255`);
+
   // velká záloha se dělí na části, každá drží celé projekty a společná fotka se počítá jednou
   const parts = await page.evaluate(async () => {
     const { planBackup } = await import('/src/backup.ts'), { putAsset } = await import('/src/store.ts');
