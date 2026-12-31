@@ -5,10 +5,9 @@ import type { Doc, TextLayer } from '../model';
 import type { Stage } from '../stage';
 import { layoutText } from '../text';
 import { h } from './dom';
+import { aboveKeyboard } from './keyboard';
 
 export interface Writing { finish: () => void }
-
-const KEY = 'svenk-klavesnice';
 
 /**
  * Psaní přímo na plátně. Text kreslí plátno (i s podkladem a stínem), nad ním leží
@@ -46,32 +45,14 @@ export function writeOnCanvas(o: {
     area.scrollTop = 0;
   };
 
-  // klávesnice zabere spodek obrazovky; editor se vejde do toho, co zbylo
-  const vv = window.visualViewport, touch = matchMedia('(pointer: coarse)').matches;
-  const fit = (height: number, top = 0) => {
-    shell.style.height = `${Math.round(height)}px`;
-    shell.style.transform = top ? `translateY(${Math.round(top)}px)` : '';
-    stage.measure();
-    place();
-  };
-  const onView = () => {
-    if (!vv || over) return;
-    if (touch && window.innerHeight - vv.height > 120) { try { localStorage.setItem(KEY, String(Math.round(window.innerHeight - vv.height))); } catch { /* jen odhad pro příště */ } }
-    fit(vv.height, vv.offsetTop);
-  };
-
   function end(keep: boolean): void {
     if (over) return;
     over = true;
-    vv?.removeEventListener('resize', onView);
-    vv?.removeEventListener('scroll', onView);
     offView();
-    clearTimeout(late);
+    lower();
     area.remove();
     bar.remove();
     shell.classList.remove('writing');
-    shell.style.height = shell.style.transform = '';
-    window.scrollTo(0, 0);
     const text = area.value.normalize('NFC').replace(/\s+$/, ''), l = layer();
     if (!keep || (o.fresh && !text)) ed.live(o.before);
     else if (!text) ed.live(removeLayer(ed.doc, id));
@@ -89,23 +70,14 @@ export function writeOnCanvas(o: {
   });
   area.addEventListener('blur', () => end(true));
   area.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); end(true); } });
-  vv?.addEventListener('resize', onView);
-  vv?.addEventListener('scroll', onView);
   const offView = stage.onMoved(place);
 
   host.append(area);
   shell.append(bar);
   shell.classList.add('writing');
   stage.write(id);
-  if (touch) {
-    // výšku klávesnice iOS ohlásí až po jejím vyjetí; odhad předem zabrání poskočení stránky
-    let guess = 0;
-    try { guess = Number(localStorage.getItem(KEY)); } catch { /* bez odhadu */ }
-    fit(window.innerHeight - (guess || window.innerHeight * 0.44));
-  } else { stage.measure(); place(); }
+  const lower = aboveKeyboard(shell, () => { stage.measure(); place(); });
   area.focus({ preventScroll: true });
   area.setSelectionRange(area.value.length, area.value.length);
-  // bez klávesnice na obrazovce (třeba bezdrátová) se plocha vrátí na plnou výšku
-  const late = window.setTimeout(() => { if (vv && touch) onView(); }, 900);
   return { finish: () => end(true) };
 }

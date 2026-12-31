@@ -30,6 +30,7 @@ import { pickPhotos } from './platform';
 import { openPreview } from './preview';
 import { fontTray, textStyleTray } from './text-trays';
 import { colorRow, slider, tabTray, type Tray } from './tray';
+import { aboveKeyboard } from './keyboard';
 import { writeOnCanvas, type Writing } from './write';
 
 type PanelId = 'bg' | 'color' | 'font' | 'size' | 'textstyle' | 'layout' | 'shapes' | 'line' | 'adjust' | 'effects' | 'video' | 'style' | 'frame' | 'position' | 'crop';
@@ -245,6 +246,14 @@ export async function renderEditor(root: HTMLElement, id: string, goHome: () => 
 
   // ---------- text ----------
   let writing: Writing | null = null;
+  /** Psaní do pole v panelu: nad klávesnicí zůstane fotka i pole a klepnutí jinam psaní jen ukončí. */
+  const rise = (): (() => void) => {
+    const cover = h('div', { class: 'type-cover', onclick: () => (document.activeElement as HTMLElement | null)?.blur() });
+    shell.append(cover);
+    if (matchMedia('(pointer: coarse)').matches) shell.classList.add('typing');
+    const lower = aboveKeyboard(shell, () => stage.measure());
+    return () => { cover.remove(); shell.classList.remove('typing'); lower(); stage.measure(); };
+  };
   let lastFont: FontId = 'grotesk';
   function addText(): void {
     panel = null;
@@ -487,7 +496,7 @@ export async function renderEditor(root: HTMLElement, id: string, goHome: () => 
             ed.apply({ ...ed.doc, layers: ed.doc.layers.map((x) => (x.type === 'photo' && x.asset ? clampCrop({ ...x, frm, date: own.get(x.id) ?? date, dateAs, clock }) : x)) });
             toast(frm || date ? 'Mají to teď všechny fotky' : 'Rámečky jsou pryč ze všech fotek', { action: 'Vrátit', onAction: () => ed.undo() });
           })();
-        });
+        }, rise);
       case 'position': return positionTray(ed, stage);
       case 'crop': return cropTray(photoNow, (fn) => ed.patch(l!.id, (x) => clampCrop(fn(x as PhotoLayer))), commit);
       default: return null;

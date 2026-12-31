@@ -333,6 +333,14 @@ input[type="range"]::-moz-range-thumb { width: 20px; height: 20px; border-radius
 .write-bar .btn:first-child { background: var(--paper); }
 .editor { position: relative; }
 .editor.writing > .tray, .editor.writing > .toolbar { display: none; }
+.type-cover { position: absolute; inset: 0; z-index: 3; }
+.editor.typing { padding-top: var(--safe-t); }
+.editor.typing > .topbar, .editor.typing > .toolbar, .editor.typing .date-chip { display: none; }
+.editor.typing > .tray { height: 112px; }
+.tray-swap .field:focus-visible { outline-offset: -2px; }
+.tray-swap { display: flex; align-items: center; min-width: 0; }
+.tray-swap .field { position: relative; z-index: 4; flex: 1 0 140px; }
+.tray-note { margin: 0; padding: 0 18px; color: var(--ink-2); font-size: 14px; line-height: 1.4; }
 
 /* ---------- náhled ---------- */
 .pv { position: fixed; inset: 0; width: 100%; height: 100%; background: #0f0d13; color: #fff; }

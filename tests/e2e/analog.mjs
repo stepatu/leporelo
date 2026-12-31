@@ -49,6 +49,41 @@ export async function analog(browser, base, device, check) {
   await page.getByLabel('Šířka rámečku', { exact: true }).fill('1.5');
   d = await doc();
   check('rámeček a jeho šířka se uloží', photos(d)[0].frm.id === 'instant-mini' && photos(d)[0].frm.k === 1.5);
+  // --- nápis na okraji filmu ---
+  {
+    await page.locator('.tab', { hasText: 'Nápis' }).click();
+    const field = page.getByLabel('Vlastní nápis na rámečku');
+    check('rámeček bez nápisu to řekne', await page.locator('.tray-note').isVisible() && !(await field.isVisible()));
+    const now = photos(d)[0].frm;
+    await page.locator('.tab', { hasText: 'Film' }).click();
+    await page.locator('.frame-chip', { hasText: 'Perforace' }).first().click();
+    await page.locator('.tab', { hasText: 'Nápis' }).click();
+    const usual = page.locator('.date-chip', { hasText: 'ANALOG' }), pressed = (l) => l.getAttribute('aria-pressed');
+    check('výchozí nápis je ANALOG', await pressed(usual) === 'true' && await field.inputValue() === '' && photos(await doc())[0].frm.t === undefined);
+    const picture = () => page.evaluate(() => { const c = document.querySelector('.stage'); return c.toDataURL().length + ':' + c.height; });
+    const plain = await picture(), size = await page.locator('.stage').boundingBox();
+    await field.tap();
+    await field.pressSequentially('Anna a Petr ');
+    const typing = await page.locator('.stage').boundingBox(), low = await field.boundingBox();
+    check('při psaní nápisu zůstane nad klávesnicí fotka i pole', typing.height < size.height && typing.height > 120 && low.y + low.height < page.viewportSize().height * 0.6 && !(await page.locator('.toolbar').isVisible()), `${typing.height} z ${size.height}`);
+    // klepnutí na plochu psaní jen ukončí, fotka zůstane vybraná
+    await page.locator('.type-cover').tap({ position: { x: 190, y: 150 } });
+    await page.waitForTimeout(400);
+    const back = await page.locator('.stage').boundingBox();
+    check('vlastní nápis se uloží a plocha se vrátí', photos(await doc())[0].frm.t === 'Anna a Petr' && Math.abs(back.height - size.height) < 1 && await field.isVisible() && await page.locator('.type-cover').count() === 0 && await picture() !== plain);
+    await page.locator('.tab', { hasText: 'Film' }).click();
+    await page.locator('.frame-chip', { hasText: 'Svitek' }).click();
+    check('nápis zůstane i po změně rámečku', photos(await doc())[0].frm.t === 'Anna a Petr' && photos(await doc())[0].frm.id === 'svitek');
+    await page.locator('.tab', { hasText: 'Nápis' }).click();
+    check('uložený nápis je v poli', await field.inputValue() === 'Anna a Petr');
+    await page.locator('.date-chip', { hasText: 'Bez nápisu' }).click();
+    const blank = photos(await doc())[0].frm.t;
+    await usual.click();
+    check('nápis jde vypnout i vrátit výchozí', blank === '' && photos(await doc())[0].frm.t === undefined && await pressed(usual) === 'true');
+    await page.locator('.tab', { hasText: 'Papír a instant' }).click();
+    await page.locator('.frame-chip', { hasText: 'Instantní úzký' }).click();
+    check('šířka rámečku změnu přežije', photos(await doc())[0].frm.k === now.k);
+  }
   // --- datum, okraj a rohy fungují i s rámečkem ---
   await page.locator('.tab', { hasText: /^Datum$/ }).click();
   await page.locator('.date-lit').first().click();

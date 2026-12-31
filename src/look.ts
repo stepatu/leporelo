@@ -10,7 +10,7 @@ export function lookOf({ flt, adj, frm, date, dateAs, clock }: PhotoLayer): Look
 }
 
 const sign = (l: Look): string => JSON.stringify([
-  l.flt && l.flt.id !== 'nic' ? [l.flt.id, l.flt.k] : 0, Object.entries(l.adj ?? {}).sort(), l.frm ? [l.frm.id, l.frm.k] : 0, l.dated ? [l.dateAs ?? 'dmr', l.clock ?? ''] : 0,
+  l.flt && l.flt.id !== 'nic' ? [l.flt.id, l.flt.k] : 0, Object.entries(l.adj ?? {}).sort(), l.frm ? [l.frm.id, l.frm.k, l.frm.t ?? null] : 0, l.dated ? [l.dateAs ?? 'dmr', l.clock ?? ''] : 0,
 ]);
 export const sameLook = (a: Look, b: Look): boolean => sign(a) === sign(b);
 export const plainLook = (l: Look): boolean => sameLook(l, {});

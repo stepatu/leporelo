@@ -1,6 +1,6 @@
 import { localTime } from '../exif';
 import { loadFont } from '../fonts';
-import { type Clock, DATE_STYLES, type DateStyle, dateText, FRAME_GROUPS, FRAMES } from '../frames';
+import { type Clock, DATE_STYLES, type DateStyle, dateText, FRAME_GROUPS, FRAMES, hasText } from '../frames';
 import { drawLayer } from '../render';
 import { applyLook, drawnLook, isGrey, FILTERS } from '../adjust';
 import { layerPic, preview, takenOf } from '../assets';
@@ -199,7 +199,7 @@ export function styleTray(get: () => PhotoLayer, set: (c: Partial<PhotoLayer>) =
 const now = (): string => localTime(new Date());
 
 /** Okraje filmu a papírové rámečky; na každé dlaždici je rovnou vybraná fotka. */
-export function frameTray(get: () => PhotoLayer, set: (c: Partial<PhotoLayer>) => void, commit: () => void, memo: Memo, toAll: () => void): Tray {
+export function frameTray(get: () => PhotoLayer, set: (c: Partial<PhotoLayer>) => void, commit: () => void, memo: Memo, toAll: () => void, rise: () => () => void): Tray {
   const pic = layerPic(get());
   const chip = (id: string | null, name: string) => {
     const c = h('canvas', { width: 150, height: 186 }), x = c.getContext('2d')!, l = get(), long = 1000, W = 800;
@@ -208,7 +208,7 @@ export function frameTray(get: () => PhotoLayer, set: (c: Partial<PhotoLayer>) =
     x.scale(150 / 860, 150 / 860);
     x.translate(430, 533);
     drawLayer(x, clampCrop({ ...l, id: 'ukazka', x: 0, y: 0, w: W, h: long, rot: 0, mask: 'rect', grid: undefined, bw: undefined, sh: undefined, r: undefined, op: undefined, cx: 0, cy: 0, cz: 1, flt: undefined, adj: undefined, date: undefined, frm: id ? { id, k: 1, n: 7 } : undefined }), pic);
-    const b = h('button', { type: 'button', class: 'frame-chip', onclick: () => { set({ frm: id ? { id, k: get().frm?.k ?? 1 } : undefined }); commit(); } }, c, h('span', null, name));
+    const b = h('button', { type: 'button', class: 'frame-chip', onclick: () => { const f = get().frm; set({ frm: id ? { id, k: f?.k ?? 1, ...(f?.t !== undefined ? { t: f.t } : {}) } : undefined }); commit(); } }, c, h('span', null, name));
     return { id, b };
   };
   return tabTray([
@@ -251,6 +251,28 @@ export function frameTray(get: () => PhotoLayer, set: (c: Partial<PhotoLayer>) =
       const { asset } = get();
       if (asset) void takenOf(asset).then((t) => { own = t; known = true; sync(); }, () => undefined);
       return { el: h('div', { class: 'panel-row' }, off, h('label', { class: 'date-pick' }, icon('calendar', 22), day), back, ...chips), sync };
+    } },
+    { id: 'napis', label: 'Nápis', body: () => {
+      const put = (t: string | undefined) => { const f = get()?.frm; if (!f) return; const { t: _, ...rest } = f; set({ frm: t === undefined ? rest : { ...rest, t } }); };
+      const pick = (t: string | undefined) => () => { put(t); commit(); };
+      const field = h('input', { type: 'text', class: 'field', maxLength: 30, placeholder: 'Vlastní text', enterKeyHint: 'done', autocomplete: 'off', spellcheck: false, aria: { label: 'Vlastní nápis na rámečku' } });
+      field.setAttribute('autocapitalize', 'words');
+      const usual = h('button', { type: 'button', class: 'date-chip', onclick: pick(undefined) }, 'ANALOG'), none = h('button', { type: 'button', class: 'date-chip', onclick: pick('') }, 'Bez nápisu');
+      const row = h('div', { class: 'panel-row' }, field, usual, none), note = h('p', { class: 'tray-note' }, 'Nápis mají Perforace, Zlatá perforace, Svitek, Jantarový popis a\u00a0Údaje o\u00a0expozici.');
+      let lower: (() => void) | null = null;
+      field.addEventListener('focus', () => { lower ??= rise(); });
+      field.addEventListener('input', () => put(field.value.normalize('NFC').trim() || undefined));
+      field.addEventListener('keydown', (e) => { if (e.key === 'Enter') field.blur(); });
+      field.addEventListener('blur', () => { lower?.(); lower = null; commit(); sync(); });
+      const sync = () => {
+        const f = get()?.frm, able = hasText(f?.id);
+        row.hidden = !able;
+        note.hidden = able;
+        usual.setAttribute('aria-pressed', String(f?.t === undefined));
+        none.setAttribute('aria-pressed', String(f?.t === ''));
+        if (document.activeElement !== field) field.value = f?.t ?? '';
+      };
+      return { el: h('div', { class: 'tray-swap' }, row, note), sync };
     } },
     { id: 'sirka', label: 'Šířka', body: () => slider({ label: 'Šířka rámečku', min: 0.4, max: 2, step: 0.05, zero: 1, fmt: (v) => `${Math.round(v * 100)}\u00a0%`, commit, get: () => get()?.frm?.k ?? 1, set: (k) => { const f = get()?.frm; if (f) set({ frm: { ...f, k } }); } }) },
   ], FRAMES.find((f) => f.id === get().frm?.id)?.group ?? memo.start, memo.onTab, [{ label: 'Použít na všechny fotky', run: toAll }]);

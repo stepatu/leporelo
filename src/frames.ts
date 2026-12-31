@@ -10,10 +10,10 @@ type Ctx = CanvasRenderingContext2D;
 export interface Inset { t: number; r: number; b: number; l: number }
 /** okno pro fotku: posun středu a rozměr */
 export interface Pane { x: number; y: number; w: number; h: number }
-interface Brush { ctx: Ctx; w: number; h: number; u: number; p: Pane; rnd: () => number; wide: boolean; n: number }
-export interface FrameDef { id: string; name: string; group: 'film' | 'komora' | 'papir'; inset: (wide: boolean) => Inset; draw: (b: Brush) => void; /** obrys filmu, když není plný (perforace, zářezy) */ body?: (b: Brush) => (ctx: Ctx) => void; fonts?: FontId[] }
-/** `n` = číslo políčka na filmu */
-export interface PhotoFrame { id: string; k: number; n?: number }
+interface Brush { ctx: Ctx; w: number; h: number; u: number; p: Pane; rnd: () => number; wide: boolean; n: number; /** nápis na okraji */ t: string }
+export interface FrameDef { id: string; name: string; group: 'film' | 'komora' | 'papir'; inset: (wide: boolean) => Inset; draw: (b: Brush) => void; /** obrys filmu, když není plný (perforace, zářezy) */ body?: (b: Brush) => (ctx: Ctx) => void; fonts?: FontId[]; /** výchozí nápis; rámeček bez něj vlastní text nemá */ text?: string }
+/** `n` = číslo políčka na filmu, `t` = vlastní nápis (prázdný = bez nápisu) */
+export interface PhotoFrame { id: string; k: number; n?: number; t?: string }
 
 export const FRAME_GROUPS: { id: FrameDef['group']; label: string }[] = [{ id: 'film', label: 'Film' }, { id: 'komora', label: 'Okraje' }, { id: 'papir', label: 'Papír a instant' }];
 
@@ -178,7 +178,7 @@ function upright(b: Brush): Brush {
 const laid = (path: (b: Brush) => (ctx: Ctx) => void) => (b: Brush) => (ctx: Ctx): void => { const q = upright(b); path(q)(ctx); if (b.wide) ctx.rotate(-Math.PI / 2); };
 
 /** Prostrkaný nápis jako z filmové továrny; `glow` = vypálený světlem. */
-function label(ctx: Ctx, text: string, x: number, y: number, size: number, o: { color: string; font?: 'salon' | 'stroj' | 'grotesk'; turn?: number; align?: -1 | 0 | 1; gap?: number; glow?: number; alpha?: number }): void {
+function label(ctx: Ctx, text: string, x: number, y: number, size: number, o: { color: string; font?: 'salon' | 'stroj' | 'grotesk'; turn?: number; align?: -1 | 0 | 1; gap?: number; glow?: number; alpha?: number; /** delší nápis se do téhle délky zmenší */ max?: number }): void {
   const face = o.font === 'stroj' ? '700 $ "Svenk Stroj", monospace' : o.font === 'grotesk' ? '500 $ "Svenk Grotesk", sans-serif' : '400 $ "Svenk Salon", serif', gap = (o.gap ?? 0.07) * size;
   ctx.save();
   ctx.translate(x, y);
@@ -193,6 +193,7 @@ function label(ctx: Ctx, text: string, x: number, y: number, size: number, o: { 
   ctx.lineWidth = size * 0.045;
   ctx.lineJoin = 'round';
   const widths = [...text].map((c) => ctx.measureText(c).width + gap), all = widths.reduce((a, c) => a + c, 0) - gap;
+  if (o.max && all > o.max) ctx.scale(o.max / all, o.max / all);
   let at = o.align === 1 ? -all : o.align === 0 ? -all / 2 : 0;
   [...text].forEach((c, i) => { ctx.fillText(c, at, 0); if (!o.font) ctx.strokeText(c, at, 0); at += widths[i]; });
   ctx.restore();
@@ -230,10 +231,10 @@ const strip120 = (b: Brush) => (ctx: Ctx): void => ctx.rect(-b.w / 2, -b.h / 2 +
 
 export const FRAMES: FrameDef[] = [
   // ---------- film ----------
-  { id: 'perforace', name: 'Perforace', group: 'film', fonts: ['salon'], inset: turned({ l: 0.15, r: 0.15, t: 0.036, b: 0.036 }), body: laid(perforated), draw(base) {
+  { id: 'perforace', name: 'Perforace', group: 'film', text: 'ANALOG  250', fonts: ['salon'], inset: turned({ l: 0.15, r: 0.15, t: 0.036, b: 0.036 }), body: laid(perforated), draw(base) {
     const b = upright(base), { ctx, w, h, u, n } = b, white = '#F1EEE6', edge = w / 2, s = 0.036 * u;
     film(b, { colors: ['#141110', '#0B0A0A'], r: 0.004, amp: 0.001, fog: 'rgba(96,74,58,.16)', outer: perforated(b), tight: true });
-    label(ctx, 'NEGATIV  250', -w / 2 + 0.024 * u, h * 0.12, 0.045 * u, { color: white, turn: -Math.PI / 2 });
+    label(ctx, b.t, -w / 2 + 0.024 * u, h * 0.12, 0.045 * u, { color: white, turn: -Math.PI / 2, max: h * 0.56 });
     // číslo, kód, číslo s „A“, kód a další číslo
     ctx.fillStyle = white;
     const bar = 0.052 * u, x = edge - 0.004 * u, half = h / 2;
@@ -245,7 +246,7 @@ export const FRAMES: FrameDef[] = [
     arrow(ctx, edge - 0.03 * u, 0.056 * u, 0.026 * u, white, -Math.PI / 2);
     ctx.restore();
   } },
-  { id: 'zlata', name: 'Zlatá perforace', group: 'film', fonts: ['salon'], inset: turned({ l: 0.138, r: 0.138, t: 0.024, b: 0.024 }), draw(base) {
+  { id: 'zlata', name: 'Zlatá perforace', group: 'film', text: 'ANALOG', fonts: ['salon'], inset: turned({ l: 0.138, r: 0.138, t: 0.024, b: 0.024 }), draw(base) {
     const b = upright(base), { ctx, w, h, u, n, rnd } = b, perf: Perf = { x: 0.08, w: 0.088, h: 0.053, step: 0.11, r: 0.012 }, list = holes(b, perf), half = h / 2, left = -w / 2;
     film(b, { colors: ['#0D0A08', '#060505'], r: 0.003, amp: 0.0008, fog: 'rgba(110,64,28,.14)' });
     const gold = ctx.createLinearGradient(left, -half, left + 0.06 * u, half);
@@ -269,28 +270,29 @@ export const FRAMES: FrameDef[] = [
     ctx.restore();
     // na šířku se rámeček otočí, nápisy se proto převrátí, ať se dají přečíst
     const t = 0.0195 * u, side = 0.0155 * u, o = { color: '#E9B45E', gap: 0.03, glow: 0.2, ...(base.wide ? { turn: -Math.PI / 2, align: 1 as const } : { turn: Math.PI / 2 }) };
-    label(ctx, 'BAREVNÝ', left + side, -0.415 * h, t, o);
-    label(ctx, `NEGATIV ${n}A`, left + side, 0.06 * h, t, o);
-    label(ctx, 'DENNÍ 400', w / 2 - side, -0.37 * h, t, o);
+    // mezi kódy je místa málo, dlouhý vlastní nápis je proto jen na druhé straně
+    if (b.t.length < 12) label(ctx, b.t, left + side, -0.415 * h, t, { ...o, max: 0.13 * h });
+    label(ctx, b.t.length < 12 ? `${b.t} ${n}A`.trim() : `${n}A`, left + side, 0.06 * h, t, { ...o, max: 0.21 * h });
+    label(ctx, b.t === 'ANALOG' ? 'ANALOG 400' : b.t, w / 2 - side, -0.37 * h, b.t === 'ANALOG' ? t : t * 1.25, { ...o, max: 0.6 * h });
     label(ctx, `${n}`, w / 2 - side, 0.3 * h, t * 1.15, o);
   } },
-  { id: 'svitek', name: 'Svitek', group: 'film', fonts: ['salon'], inset: turned({ l: 0.082, r: 0.044 + TAB, t: 0.072 + DOT, b: 0.07 }), body: laid(strip120), draw(base) {
+  { id: 'svitek', name: 'Svitek', group: 'film', text: 'ANALOG  250', fonts: ['salon'], inset: turned({ l: 0.082, r: 0.044 + TAB, t: 0.072 + DOT, b: 0.07 }), body: laid(strip120), draw(base) {
     const b = upright(base), { ctx, w, h, u, n } = b, top = -h / 2 + DOT * u, right = w / 2 - TAB * u, tall = h - DOT * u, white = '#EFEBE2', x = -w / 2 + 0.056 * u, s = 0.0245 * u;
     film(b, { colors: ['#15110F', '#0A0909'], r: 0.018, amp: 0.0012, fog: 'rgba(96,74,58,.18)', outer: strip120(b), tight: true });
     ctx.fillStyle = '#0B0A0A';
     for (const t of [0.028, 0.72]) ctx.fillRect(right - 1, top + tall * t, TAB * u, 0.026 * u);
     ctx.beginPath(); ctx.arc(-w / 2 + 0.17 * u, -h / 2 + 0.0145 * u, 0.0135 * u, 0, 7); ctx.fill();
-    for (const [text, t] of [['NEGATIV  250', 0.16], [`${n}`, 0.37], ['NEGATIV  250', 0.7]] as const) label(ctx, text, x, top + tall * t, s, { color: white, turn: -Math.PI / 2, align: 0 });
+    for (const [text, t] of [[b.t, 0.17], [`${n}`, 0.37], [b.t, 0.7]] as const) label(ctx, text, x, top + tall * t, s, { color: white, turn: -Math.PI / 2, align: 0, max: tall * 0.3 });
   } },
-  { id: 'jantar', name: 'Jantarový popis', group: 'film', fonts: ['salon'], inset: () => ({ t: 0.046, r: 0.026, b: 0.046, l: 0.024 }), draw(b) {
+  { id: 'jantar', name: 'Jantarový popis', group: 'film', text: 'ANALOG 250', fonts: ['salon'], inset: () => ({ t: 0.046, r: 0.026, b: 0.046, l: 0.024 }), draw(b) {
     const { ctx, w, h, u, n } = b, s = 0.0265 * u, y = -h / 2 + 0.0225 * u, low = h / 2 - 0.0225 * u, amber = '#F0B765';
     film(b, { colors: ['#120E0B', '#080706'], r: 0.012, amp: 0.0014 });
     ctx.save();
     ctx.beginPath(); ctx.rect(-w / 2, -h / 2, w, h); ctx.clip();
-    label(ctx, 'NEGATIV 250', -w * 0.37, y, s, { color: amber, glow: 0.3 });
+    label(ctx, b.t, -w * 0.37, y, s, { color: amber, glow: 0.3, max: w * 0.53 });
     label(ctx, `${n}`, w * 0.2, y, s, { color: amber, glow: 0.3 });
     // další popisek už patří vedlejšímu políčku, je proto uříznutý
-    label(ctx, 'NEGATIV 250', w * 0.385, y, s, { color: amber, glow: 0.3 });
+    label(ctx, b.t, w * 0.385, y, s, { color: amber, glow: 0.3, max: w * 0.53 });
     arrow(ctx, -w * 0.415, low, 0.027 * u, amber, 0, 0.3);
     label(ctx, `${n}`, -w * 0.415 + 0.042 * u, low, s * 0.92, { color: amber, font: 'grotesk', gap: 0, glow: 0.3 });
     arrow(ctx, w * 0.085, low, 0.027 * u, amber, 0, 0.3);
@@ -298,10 +300,10 @@ export const FRAMES: FrameDef[] = [
     for (let q = -w * 0.34; q < w * 0.32; q += 0.0105 * u) if (q < w * 0.07 || q > w * 0.13) ctx.fillRect(q, low - 0.004 * u, 0.0018 * u, 0.008 * u);
     ctx.restore();
   } },
-  { id: 'expozice', name: 'Údaje o expozici', group: 'film', fonts: ['salon', 'stroj'], inset: () => ({ t: 0.056, r: 0.05, b: 0.078, l: 0.05 }), draw(b) {
+  { id: 'expozice', name: 'Údaje o expozici', group: 'film', text: 'ANALOG 400', fonts: ['salon', 'stroj'], inset: () => ({ t: 0.056, r: 0.05, b: 0.078, l: 0.05 }), draw(b) {
     const { ctx, w, h, u, n, rnd } = b, amber = '#EDB05A', y = -h / 2 + 0.03 * u, l = b.p.x - b.p.w / 2, r = b.p.x + b.p.w / 2, base = b.p.y + b.p.h / 2, low = h / 2 - 0.009 * u;
     film(b, { colors: ['#110D0B', '#070606'], r: 0.012, amp: 0.0014 });
-    label(ctx, 'BAREVNÝ NEGATIV', l + 0.012 * u, y, 0.0275 * u, { color: amber, gap: 0.13, glow: 0.35 });
+    label(ctx, b.t, l + 0.012 * u, y, 0.0275 * u, { color: amber, gap: 0.13, glow: 0.35, max: b.p.w * 0.84 });
     label(ctx, `${n}`, r - 0.012 * u, y, 0.0275 * u, { color: amber, gap: 0.13, align: 1, glow: 0.35 });
     // svítící řádek, který mezi políčka píše foťák
     const pick = <T,>(list: T[]): T => list[Math.floor(rnd() * list.length)], data = `${n}  P  1/${pick([60, 125, 250, 500])}  F${pick(['2.8', '4', '5.6', '8', '11'])}   +${pick(['0.0', '0.3', '0.7'])}   ${pick([28, 35, 50, 85])} mm`;
@@ -521,6 +523,9 @@ interface Framed { w: number; h: number; frm?: PhotoFrame; bw?: number }
 export const edgeAround = (l: Framed): number => (l.frm && byId.has(l.frm.id) ? Math.min(l.bw ?? 0, Math.min(l.w, l.h) * 0.4) : 0);
 const inside = (l: Framed): { w: number; h: number } => { const e = 2 * edgeAround(l); return { w: l.w - e, h: l.h - e }; };
 
+/** Jestli má rámeček nápis, který jde přepsat. */
+export const hasText = (id: string | undefined): boolean => !!id && byId.get(id)?.text !== undefined;
+
 /** Okno, ve kterém je v rámečku vidět fotka; bez rámečku celá plocha. */
 export function paneOf(l: Framed): Pane {
   const f = l.frm && byId.get(l.frm.id);
@@ -528,7 +533,7 @@ export function paneOf(l: Framed): Pane {
   const { w, h } = inside(l), u = Math.min(w, h) * l.frm!.k, i = f.inset(w >= h);
   return { x: ((i.l - i.r) * u) / 2, y: ((i.t - i.b) * u) / 2, w: Math.max(1, w - (i.l + i.r) * u), h: Math.max(1, h - (i.t + i.b) * u) };
 }
-const brush = (ctx: Ctx, l: Framed, rnd: () => number): Brush => { const { w, h } = inside(l); return { ctx, w, h, u: Math.min(w, h), p: paneOf(l), rnd, wide: w >= h, n: l.frm!.n ?? 1 + Math.floor(rnd() * 36) }; };
+const brush = (ctx: Ctx, l: Framed, rnd: () => number): Brush => { const { w, h } = inside(l); return { ctx, w, h, u: Math.min(w, h), p: paneOf(l), rnd, wide: w >= h, n: l.frm!.n ?? 1 + Math.floor(rnd() * 36), t: l.frm!.t ?? byId.get(l.frm!.id)?.text ?? '' }; };
 /** Obrys rámečku s otvory, kterými je vidět pozadí; u plných rámečků nic. */
 export function lacePath(ctx: Ctx, l: Framed): ((c: Ctx) => void) | null {
   const f = l.frm && byId.get(l.frm.id);
