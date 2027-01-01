@@ -1,11 +1,10 @@
-/** npm run build && npm run e2e; jen některé části: npm run e2e -- core editing layouts analog carcassonne carry backup smooth vp9 h264 reel */
+/** npm run build && npm run e2e; jen některé části: npm run e2e -- core editing layouts analog carry backup smooth vp9 h264 reel */
 import { chromium, devices } from 'playwright';
 import { createServer as vite } from 'vite';
 import { pages } from './pages.mjs';
 import { core } from './core.mjs';
 import { analog } from './analog.mjs';
 import { backup } from './backup.mjs';
-import { carcassonne } from './carcassonne.mjs';
 import { carry } from './carry.mjs';
 import { reel } from './reel.mjs';
 import { editing, layouts } from './ui.mjs';
@@ -23,7 +22,7 @@ const check = (name, ok, detail = '') => {
 const browser = await chromium.launch();
 const dev = await vite({ server: { port: 0, hmr: false, watch: null }, logLevel: 'error' });
 await dev.listen();
-const site = await pages(), site2 = await pages(), site3 = await pages();
+const site = await pages(), site2 = await pages();
 // Chromium z Playwrightu neumí H.264; s cestou k běžnému Chromu v CHROME se zkusí i záznam z telefonu
 const chrome = process.env.CHROME ? await chromium.launch({ executablePath: process.env.CHROME }) : null;
 const jobs = [
@@ -31,7 +30,6 @@ const jobs = [
   want('editing') && editing(browser, site.url, devices['iPhone 15'], check, { goOffline: site.stop }),
   want('layouts') && layouts(browser, site2.url, devices['iPhone 15'], check),
   want('analog') && analog(browser, site2.url, devices['iPhone 15'], check),
-  want('carcassonne') && carcassonne(browser, site3.url, devices['iPhone 15'], check, { goOffline: site3.stop }),
   want('carry') && carry(browser, site2.url, devices['iPhone 15'], check),
   want('backup') && backup(browser, site2.url, devices['iPhone 15'], check),
   want('smooth') && smooth(browser, site2.url, devices['iPhone 15'], check),

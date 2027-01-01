@@ -8,7 +8,7 @@ export function pages(port = 0) {
   const s = http(async (q, r) => {
     const path = decodeURIComponent(new URL(q.url, 'http://x').pathname);
     if (!path.startsWith('/leporelo/')) { r.writeHead(404).end(); return; }
-    const f = normalize(path.slice(10).replace(/(^|\/)$/, '$1index.html'));
+    const f = normalize(path.slice(10) || 'index.html');
     try {
       const body = await readFile(join('dist', f));
       r.writeHead(200, { 'content-type': TYPES[extname(f)] ?? 'application/octet-stream', 'cache-control': 'max-age=600' }).end(body);

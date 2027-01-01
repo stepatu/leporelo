@@ -124,11 +124,6 @@ licence Mozilla Public License 2.0, https://www.mozilla.org/MPL/2.0/
 
 ---
 
-Počítadlo Carcassonne (složka carcassonne) přibaluje pod licencí SIL Open Font License 1.1:
-
-Copyright 2013 The Alegreya Sans Project Authors (https://github.com/huertatipografica/Alegreya-Sans)
-Copyright 2020 The Grenze Gotisch Project Authors (https://github.com/Omnibus-Type/Grenze-Gotisch)
-
 Písmo Elite vychází z písma Special Elite (Copyright Brian J. Bonislawsky, Astigmatic),
 licence Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0
 Změny: doplněné české znaky s háčkem a kroužkem, skript scripts/elite.py.

@@ -94,7 +94,4 @@ plynule a export z ní čte, kdykoli na snímek stačí. Když skládání selž
 ikony z plochy se smažou taky, proto má úvodní obrazovka zálohu do souboru
 (`src/backup.ts`): obyčejný ZIP s fotkami, videi a `svenk.json`, velké zálohy po částech.
 
-**Počítadlo Carcassonne.** Ve složce `public/carcassonne` je samostatná appka na počítání bodů, na webu
-pod `…/<repozitář>/carcassonne/`. Nezhasíná displej a má vlastní offline režim, se Švenkem nic nesdílí.
-
 Písma jsou pod licencí SIL OFL, Mediabunny pod MPL 2.0, viz `public/licence-pisem.txt`.
