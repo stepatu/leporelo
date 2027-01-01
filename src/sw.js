@@ -31,6 +31,8 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(request.url);
   // jen vlastní soubory appky; blob: adresy fotek mají stejný původ, ale sem nepatří
   if (request.method !== 'GET' || !url.protocol.startsWith('http') || url.origin !== location.origin) return;
+  // počítadlo Carcassonne je samostatná appka s vlastním sw.js
+  if (url.pathname.startsWith(new URL('carcassonne/', self.registration.scope).pathname)) return;
   if (request.mode !== 'navigate' && !KNOWN.has(url.pathname)) return;
   e.respondWith((async () => {
     const c = await caches.open(CACHE);

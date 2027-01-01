@@ -13,6 +13,7 @@ function offline(): Plugin {
       const walk = (d: string) => {
         for (const f of readdirSync(d)) {
           const p = join(d, f);
+          if (p === join('public', 'carcassonne')) continue; // samostatná appka, ukládá si soubory sama
           if (statSync(p).isDirectory()) walk(p);
           else pub.push(relative('public', p).replaceAll('\\', '/'));
         }
